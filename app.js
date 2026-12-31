@@ -1,0 +1,14 @@
+import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
+const db=createClient('https://fparxeukjuhrgzzzvyrs.supabase.co','sb_publishable_ZQvfb71i0n80sEwEwJ7ikw_jZQTl-Vw');
+const $=id=>document.getElementById(id);let user=null,services=[];const msg=t=>{$('message').textContent=t};
+async function run(fn){try{await fn()}catch(e){msg(e.message||String(e))}}
+async function catalog(){const {data,error}=await db.from('services').select('*').eq('active',true);if(error)throw error;services=data;$('service').replaceChildren(...data.map(s=>new Option(s.name_ru,s.id)));quote()}
+function quote(){const s=services.find(s=>s.id===$('service').value);$('price').textContent=s?Math.round(Number(s.rate)*Number($('area').value)*100)/100+' ₾':''}
+$('area').oninput=quote;$('service').onchange=quote;
+async function session(){const {data}=await db.auth.getUser();user=data.user;$('auth').hidden=!!user;$('account').hidden=!user;$('history').hidden=!user;if(user){$('role').textContent=({admin:'Администрация',cleaner:'Кабинет клинера'})[user.app_metadata.nova_role]||'Кабинет клиента';await orders()}}
+$('login').onclick=()=>run(async()=>{const {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});if(error)throw error;await session();msg('Вход выполнен')});
+$('signup').onclick=()=>run(async()=>{if($('password').value.length<8)throw Error('Минимум 8 символов');const {error}=await db.auth.signUp({email:$('email').value,password:$('password').value,options:{emailRedirectTo:location.origin+location.pathname}});if(error)throw error;msg('Проверьте почту для подтверждения регистрации');await session()});
+$('logout').onclick=()=>run(async()=>{const {error}=await db.auth.signOut();if(error)throw error;$('orders').replaceChildren();await session()});
+$('booking').onsubmit=e=>{e.preventDefault();run(async()=>{if(!user)throw Error('Войдите в аккаунт');const date=new Date($('date').value);if(date<=new Date())throw Error('Выберите будущую дату');const {error}=await db.from('orders').insert({service_id:$('service').value,city:$('city').value,address:$('address').value,area:Number($('area').value),scheduled_at:date.toISOString(),notes:$('notes').value,payment_method:$('payment').value});if(error)throw error;msg('Заявка сохранена');await orders()})};
+async function orders(){const {data,error}=await db.from('orders').select('*').order('created_at',{ascending:false});if(error)throw error;$('orders').replaceChildren(...data.map(o=>{const a=document.createElement('article');a.textContent=[o.city,o.address,new Date(o.scheduled_at).toLocaleString(),o.status,o.final_price??'Цена уточняется'].join(' · ');return a}));if(!data.length)$('orders').textContent='Нет заказов'}
+$('refresh').onclick=()=>run(orders);run(catalog);run(session);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

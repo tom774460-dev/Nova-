@@ -1,0 +1,21 @@
+name: Nova free checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  unit-and-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: node --version && node --test tests/*.test.mjs && node --input-type=module --check < app.js && node --check sw.js
+      - run: node scripts/build.mjs
+      - run: npm install --no-save --ignore-scripts @playwright/test@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8080 --directory dist > /tmp/nova-server.log 2>&1 &
+          for i in $(seq 1 15); do curl -fsS http://127.0.0.1:8080/ >/dev/null && break; sleep 1; done
+          npx playwright test tests/browser.spec.mjs --workers=1

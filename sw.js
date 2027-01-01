@@ -1,4 +1,4 @@
-const CACHE='nova-v4';
+const CACHE='nova-v4-1';
 const urls=['./','./index.html','./app.js','./booking.mjs','./management.mjs','./i18n.mjs','./features.mjs','./manifest.json','./icon.svg'].map(p=>new URL(p,self.registration.scope).href);
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(urls))));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{

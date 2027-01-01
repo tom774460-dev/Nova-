@@ -87,20 +87,22 @@ function renderOrder(o,role,cleaners,directoryOk){
       card.append(action(label,()=>{if(next!=='cancelled'||confirm(t("Отменить заявку?")))void mutate(o,{status:next})}));
     }
   }
-  if(role==='customer'&&o.status==='completed'&&o.customer_id===user?.id){
+  if(role==='customer'&&o.status==='completed'&&o.customer_id===user?.id&&!o.reviewed){
     const rating=picker([1,2,3,4,5].map(v=>[String(v),String(v)+' ★']),'5'),comment=el('textarea');comment.maxLength=1000;
     card.append(labeled(t('Оценка'),rating),labeled(t('Комментарий'),comment),action(t('Оставить отзыв'),()=>void extraWrite(async()=>{
       const {error}=await db.from('reviews').insert({order_id:o.id,rating:Number(rating.value),comment:comment.value.trim()||null});
       if(error)throw error;msg(t('Отзыв сохранён'));comment.value='';await orders();
     })));
   }
+  if(o.reviewed)card.append(el('p',t('Отзыв сохранён')));
   if(role==='admin'&&o.status==='completed'&&o.final_price!=null&&o.cleaner_id){
-    const amount=el('input');amount.inputMode='decimal';card.append(labeled(t('Начисление клинеру, ₾'),amount),action(t('Сохранить начисление'),()=>void extraWrite(async()=>{
+    const amount=el('input');amount.inputMode='decimal';amount.value=o.earning_amount??'';card.append(labeled(t('Начисление клинеру, ₾'),amount),action(t('Сохранить начисление'),()=>void extraWrite(async()=>{
       const n=parsePrice(amount.value);if(n===null||n>Number(o.final_price))throw Error(t('Проверьте сумму'));
-      const {error}=await db.from('earnings').upsert({order_id:o.id,cleaner_id:o.cleaner_id,amount:n},{onConflict:'order_id'});
+      const existing=await db.from('earnings').select('id').eq('order_id',o.id).maybeSingle();if(existing.error)throw existing.error;
+      const {error}=existing.data?await db.from('earnings').update({amount:n}).eq('id',existing.data.id):await db.from('earnings').insert({order_id:o.id,cleaner_id:o.cleaner_id,amount:n});
       if(error)throw error;msg(t('Начисление сохранено'));void refreshExtras();
-    })),action(t('Отметить оплату полученной'),()=>{if(confirm(t('Подтвердить получение полной оплаты?')))void extraWrite(async()=>{
-      const {error}=await db.from('nova_receipts').insert({order_id:o.id});if(error)throw error;msg(t('Оплата записана'));void refreshExtras();
+    })),o.paid?el('p',t('Оплата получена')):action(t('Отметить оплату полученной'),()=>{if(confirm(t('Подтвердить получение полной оплаты?')))void extraWrite(async()=>{
+      const {error}=await db.from('nova_receipts').insert({order_id:o.id});if(error)throw error;msg(t('Оплата записана'));void refreshExtras();await orders();
     })}));
   }
   return card;
@@ -121,6 +123,17 @@ async function orders(){
     if(result.error)throw result.error;
     const data=result.data||[],count=result.count??data.length;
     if(page>0&&!data.length){page--;void orders();return}
+    const ids=data.filter(o=>o.status==='completed').map(o=>o.id);
+    if(ids.length&&role==='customer'){
+      const result=await db.from('reviews').select('order_id').in('order_id',ids);
+      if(!result.error){const reviewed=new Set((result.data||[]).map(x=>x.order_id));for(const o of data)o.reviewed=reviewed.has(o.id)}
+    }
+    if(ids.length&&role==='admin'){
+      const [earned,paid]=await Promise.all([db.from('earnings').select('order_id,amount').in('order_id',ids),db.from('nova_receipts').select('order_id').in('order_id',ids)]);
+      if(!earned.error){const amounts=new Map((earned.data||[]).map(x=>[x.order_id,x.amount]));for(const o of data)o.earning_amount=amounts.get(o.id)}
+      if(!paid.error){const received=new Set((paid.data||[]).map(x=>x.order_id));for(const o of data)o.paid=received.has(o.id)}
+    }
+    if(version!==ordersVersion||user?.id!==id||recovery)return;
     $('orders').replaceChildren(...data.map(o=>renderOrder(o,role,directory.data||[],!directory.error)));
     if(!data.length)$('orders').textContent=t("Нет заказов");
     $('order-summary').textContent=t("Найдено: ")+count+t(" · Страница ")+(page+1)+t(" из ")+Math.max(1,Math.ceil(count/25));
@@ -302,7 +315,9 @@ $('promo-form').onsubmit=e=>{e.preventDefault();if(roleOf(user)!=='admin')return
   const code=$('promo-admin-code').value.trim().toUpperCase(),percent=Number($('promo-admin-percent').value),day=$('promo-admin-expiry').value;
   if(!validPromo(code)||!Number.isInteger(percent)||percent<1||percent>100)throw Error(t('Проверьте код и процент скидки'));
   const expires=day?new Date(Date.parse(day+'T00:00:00+04:00')+86400000).toISOString():null;
-  const {error}=await db.from('promotions').upsert({code,discount_percent:percent,active:$('promo-admin-active').checked,expires_at:expires},{onConflict:'code'});
+  const existing=await db.from('promotions').select('code').eq('code',code).maybeSingle();if(existing.error)throw existing.error;
+  const patch={discount_percent:percent,active:$('promo-admin-active').checked,expires_at:expires};
+  const {error}=existing.data?await db.from('promotions').update(patch).eq('code',code):await db.from('promotions').insert({code,...patch});
   if(error)throw error;msg(t('Промокод сохранён'));void refreshExtras();
 })};
 translatePage();

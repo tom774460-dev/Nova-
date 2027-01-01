@@ -1,0 +1,10 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {roleOf,allowedStatuses,parsePrice,passwordValid} from '../management.mjs';
+test("trusted role",()=>assert.ok((()=>roleOf({user_metadata:{nova_role:"admin"}})==="customer"&&roleOf({app_metadata:{nova_role:"cleaner"}})==="cleaner")()));
+test("customer cancellation",()=>assert.ok((()=>allowedStatuses("customer","pending").join()==="cancelled"&&!allowedStatuses("customer","confirmed").length)()));
+test("cleaner transitions",()=>assert.ok((()=>allowedStatuses("cleaner","confirmed").join()==="in_progress"&&allowedStatuses("cleaner","in_progress").join()==="completed"&&!allowedStatuses("cleaner","pending").length&&!allowedStatuses("cleaner","confirmed",false).length)()));
+test("admin transitions",()=>assert.ok((()=>allowedStatuses("admin","pending").includes("confirmed")&&!allowedStatuses("admin","confirmed",false).includes("in_progress")&&!allowedStatuses("admin","completed").length)()));
+test("price parsing",()=>assert.ok((()=>parsePrice("0")===0&&parsePrice("100,25")===100.25&&parsePrice("")===null)()));
+test("price rejection",()=>assert.ok((()=>["-1","1.001","Infinity","1000001","abc"].every(x=>{try{parsePrice(x);return false}catch{return true}}))()));
+test("password validation",()=>assert.ok((()=>passwordValid("abcdefgh","abcdefgh")&&!passwordValid("short","short")&&!passwordValid("abcdefgh","abcdefgi"))()));

@@ -107,8 +107,8 @@ function renderOrder(o,role,cleaners,directoryOk){
     })}));
   }
   if(role==='customer')card.append(action(t('Повторить заказ'),()=>{
-    if(services.some(s=>s.id===o.service_id))$('service').value=o.service_id;
-    $('city').value=o.city;$('area').value=o.area;$('address').value=o.address;$('notes').value=o.notes||'';$('payment').value=o.payment_method;$('date').value='';quote();$('booking-section').scrollIntoView({behavior:'smooth'});
+    if(!services.some(s=>s.id===o.service_id)){msg(t('Выберите доступную услугу'));return}$('service').value=o.service_id;
+    $('city').value=o.city;$('area').value=o.area;$('address').value=o.address;$('notes').value=o.notes||'';$('payment').value=o.payment_method;$('date').value='';$('repeat-days').value='0';$('repeat-count-label').hidden=true;quote();$('booking-section').scrollIntoView({behavior:'smooth'});
   }));
   addQualityPanel(card,o,role);
   return card;

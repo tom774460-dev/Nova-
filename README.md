@@ -37,3 +37,5 @@ node --check sw.js
 - Quality checklist required before completion; private before/after JPEG/PNG/WebP up to 2 MB each. Only assigned cleaners can upload while in progress. No public image URLs; avoid people/documents. Free Storage quota applies.
 - Cash report: received payments minus recorded expenses (including manual payouts); not accrual accounting profit. CSV summary + up to 500 expense lines, formula injection protection. Expenses are append-only; no automatic payouts.
 - DB migrations nova_premium_crm_loyalty_quality_business and nova_quality_completion_and_referral_lock applied. Test all roles, storage upload and browser workflows before public launch.
+
+- Premium stylesheet loads after base styles. Referral table explicitly denies direct access; use only restricted functions. CRM currently includes registered profiles (including staff profiles if present). SEO metadata is basic; search indexing and production URL still need verification.

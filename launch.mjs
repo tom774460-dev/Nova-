@@ -1,0 +1,2 @@
+export function sameDates(expected,actual){if(!Array.isArray(actual)||expected.length!==actual.length)return false;const norm=x=>x.map(v=>Date.parse(v)).sort((a,b)=>a-b);const a=norm(expected),b=norm(actual);return a.every((v,i)=>Number.isFinite(v)&&v===b[i])}
+export function withinHorizon(iso,now=Date.now()){const d=Date.parse(iso),end=new Date(now);end.setUTCFullYear(end.getUTCFullYear()+1);return Number.isFinite(d)&&d>now&&d<end.getTime()}

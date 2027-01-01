@@ -1,5 +1,5 @@
-const CACHE='nova-v5-1';
-const urls=['./','./index.html','./app.js','./booking.mjs','./management.mjs','./i18n.mjs','./features.mjs','./premium.mjs','./premium.css','./manifest.json','./icon.svg'].map(p=>new URL(p,self.registration.scope).href);
+const CACHE='nova-v6';
+const urls=['./','./index.html','./app.js','./booking.mjs','./management.mjs','./i18n.mjs','./features.mjs','./premium.mjs','./launch.mjs','./premium.css','./manifest.json','./icon.svg'].map(p=>new URL(p,self.registration.scope).href);
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(urls))));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
   const names=await caches.keys();

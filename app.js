@@ -1,3 +1,4 @@
+import {sameDates,withinHorizon} from './launch.mjs';
 import {seriesDates,csvCell,validPhoto} from './premium.mjs';
 import {t,locale,lang,serviceName,translatePage} from './i18n.mjs';
 import {discounted,validPromo,monthBounds} from './features.mjs';
@@ -12,7 +13,7 @@ const money=n=>new Intl.NumberFormat(locale,{style:'currency',currency:'GEL'}).f
 function controls(){
   $('login').disabled=$('signup').disabled=$('forgot').disabled=!authReady||authBusy||!navigator.onLine;
   $('reset-submit').disabled=authBusy||!navigator.onLine;
-  $('logout').disabled=authBusy||bookingBusy||mutationBusy;
+  $('logout').disabled=authBusy||bookingBusy||mutationBusy||extraBusy;
   $('submit').disabled=!authReady||!user||recovery||roleOf(user)!=='customer'||!catalogReady||!services.length||bookingBusy||authBusy||!navigator.onLine;
 }
 function quote(){
@@ -248,11 +249,19 @@ $('booking').onsubmit=async e=>{
   try{
     const days=Number($('repeat-days').value),count=Number($('repeat-count').value);
     const code=$('promo-code').value.trim().toUpperCase()||null;
-    let rows=[{...payload,promo_code:code}];
-    if(days){const dates=seriesDates(payload.scheduled_at,days,count);if(!confirm(t('Создать серию заказов?')+' '+dates.length))return;
-      const series_id=crypto.randomUUID();rows=dates.map(scheduled_at=>({...payload,promo_code:code,scheduled_at,series_id}));}
-    const {error}=await db.from('orders').insert(rows);
-    if(error)throw error;
+    const dates=days?seriesDates(payload.scheduled_at,days,count):[payload.scheduled_at];
+    if(dates.some(d=>!withinHorizon(d)))throw Error(t('Заказы принимаются не более чем на год вперёд.'));
+    if(days&&!confirm(t('Создать серию заказов?')+' '+dates.length))return;
+    const signature=await bookingFingerprint({customer,payload,code,dates});
+    const series_id=retryId(customer,signature);
+    const rows=dates.map(scheduled_at=>({...payload,promo_code:code,scheduled_at,series_id}));
+    let failure;
+    try{const result=await db.from('orders').insert(rows);if(result.error)failure=result.error}catch(e){failure=e}
+    if(failure){
+      const result=await db.from('orders').select('scheduled_at').eq('series_id',series_id).eq('customer_id',customer);
+      if(result.error||!sameDates(dates,(result.data||[]).map(x=>x.scheduled_at)))throw failure;
+    }
+    clearRetry(customer,signature);
     if(user?.id===customer){$('address').value='';$('date').value='';$('notes').value='';$('promo-code').value='';promoCode='';promoPercent=0;quote();$('promo-result').textContent='';msg(t("Заявка сохранена"));await orders();void refreshExtras()}
   }catch(e){fail(e)}finally{bookingBusy=false;controls()}
 };
@@ -286,7 +295,7 @@ $('promo-check').onclick=async()=>{
     promoCode=data==null?'':code;promoPercent=data==null?0:Number(data);$('promo-result').textContent=data==null?t('Промокод недействителен'):t('Скидка')+': '+data+'%';quote();
   }catch(e){fail(e)}
 };
-async function extraWrite(fn){if(extraBusy||!user||recovery||!navigator.onLine)return;extraBusy=true;try{await fn()}catch(e){fail(e)}finally{extraBusy=false}}
+async function extraWrite(fn){if(extraBusy||!user||recovery||!navigator.onLine)return;extraBusy=true;controls();try{await fn()}catch(e){fail(e)}finally{extraBusy=false;controls()}}
 function listInto(id,rows,render){$(id).replaceChildren(...(rows.length?rows.map(render):[el('p',t('Нет данных'))]))}
 function rowText(text){return el('article',text)}
 async function refreshExtras(){
@@ -332,6 +341,20 @@ $('promo-form').onsubmit=e=>{e.preventDefault();if(roleOf(user)!=='admin')return
   const {error}=existing.data?await db.from('promotions').update(patch).eq('code',code):await db.from('promotions').insert({code,...patch});
   if(error)throw error;msg(t('Промокод сохранён'));void refreshExtras();
 })};
+
+let lastRetry=null;
+async function bookingFingerprint(value){
+  const bytes=new TextEncoder().encode(JSON.stringify(value));const hash=await crypto.subtle.digest('SHA-256',bytes);
+  return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+}
+function retryId(customer,signature){
+  const key='nova-retry:'+customer+':'+signature;
+  if(lastRetry?.key===key)return lastRetry.id;
+  let id;try{id=sessionStorage.getItem(key)}catch{}
+  if(!id||!/^[0-9a-f-]{36}$/i.test(id))id=crypto.randomUUID();
+  lastRetry={key,id};try{sessionStorage.setItem(key,id)}catch{}return id;
+}
+function clearRetry(customer,signature){const key='nova-retry:'+customer+':'+signature;try{sessionStorage.removeItem(key)}catch{}if(lastRetry?.key===key)lastRetry=null;}
 
 let premiumVersion=0,crmPage=0,cashData=null;
 const qFields=[['surfaces','Поверхности'],['floors','Полы'],['bathroom','Санузел'],['waste','Мусор']];

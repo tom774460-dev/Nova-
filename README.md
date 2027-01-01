@@ -39,3 +39,10 @@ node --check sw.js
 - DB migrations nova_premium_crm_loyalty_quality_business and nova_quality_completion_and_referral_lock applied. Test all roles, storage upload and browser workflows before public launch.
 
 - Premium stylesheet loads after base styles. Referral table explicitly denies direct access; use only restricted functions. CRM currently includes registered profiles (including staff profiles if present). SEO metadata is basic; search indexing and production URL still need verification.
+
+## Nova 6 — commercial launch gate
+- Build: node scripts/build.mjs (Node 20+); Cloudflare Pages framework preset None, production branch main, build command node scripts/build.mjs, output dist. Do not publish the entire source tree. The _headers file sets CSP, anti-framing, no-sniff and cache revalidation. Verify headers on actual production responses.
+- Run node --test tests/*.test.mjs; node --input-type=module --check < app.js; node --check sw.js. Booking retry uses one request UUID per exact payload per tab, and verifies the saved dates after a failed response. DB limits 24 bookings/hour/customer and booking dates to one year. Retries across cleared browser storage or changed payload are not guaranteed deduplicated.
+- Server migration nova_launch_security_and_performance: restrictive live role validation, confirmed users only, merged orders policies, indexes, booking limits. Transactional role and order tests passed with rollback.
+- BLOCKERS: exact Cloudflare deployment URL and public build unverified; configure confirmed email sign-up and custom SMTP (default hosted Supabase SMTP is limited to team emails), configure allowed redirect URL and test delivery. Create first admin by registering a verified account, then assign app_metadata from trusted dashboard; never elevate public sign-up.
+- Confirm prices, business identity, service/cancellation terms, privacy disclosures and photo retention policy before accepting real orders. Basic privacy notice is not a complete legal policy. Confirm free tier usage and no paid add-ons. Run mobile browser and storage acceptance tests with test accounts. No online payment provider connected.

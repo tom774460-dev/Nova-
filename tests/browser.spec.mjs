@@ -17,6 +17,22 @@ for(const width of [360,390,768,1440]){
     await page.locator('#language').selectOption('en');
     await expect(page.locator('html')).toHaveAttribute('lang','en');
     await expect(page.locator('#service option')).toHaveText('Regular cleaning');
+    await page.locator('#language').selectOption('ka');
+    await expect(page.locator('html')).toHaveAttribute('lang','ka');
+    await expect(page.locator('#service option')).toHaveText('სტანდარტული დასუფთავება');
     expect(errors).toEqual([]);
   });
 }
+
+test('local performance budget with mocked backend',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.route('https://cdn.jsdelivr.net/**',route=>route.fulfill({status:200,contentType:'text/javascript',body:stub}));
+  const start=Date.now();
+  await page.goto('http://127.0.0.1:8080/');
+  await expect(page.locator('#service')).toHaveValue('regular');
+  const ready=Date.now()-start;
+  const nav=await page.evaluate(()=>{const n=performance.getEntriesByType('navigation')[0];return {domContentLoadedMs:Math.round(n.domContentLoadedEventEnd),loadMs:Math.round(n.loadEventEnd),transferBytes:performance.getEntriesByType('resource').reduce((a,r)=>a+r.transferSize,0)+n.transferSize}});
+  console.log('NOVA_LOCAL_METRICS '+JSON.stringify({...nav,catalogReadyMs:ready}));
+  expect(ready).toBeLessThan(5000);
+  expect(nav.transferBytes).toBeLessThan(300000);
+});

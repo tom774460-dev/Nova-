@@ -28,3 +28,12 @@ node --check sw.js
 - Финансы: месяц по времени Грузии; стоимость завершённых заказов по дате уборки, полученные оплаты по дате записи, начисления по дате создания. Это не бухгалтерский учёт и не автоматический перевод денег. Администратор вручную регистрирует полную оплату; начисление задаётся отдельно без фиксированной комиссии.
 - Календарь до 500 записей за месяц, уведомления последние 50, отзывы последние 100, промокоды до 200. Уведомления внутри приложения, обновляются при открытии/обновлении. Реальные письма и push не подключены.
 - Отзыв разрешён один раз по завершённому заказу владельца. Рейтинг доступен администратору и самому клинеру. Применена серверная миграция nova_multilingual_finance_reviews_promotions.
+
+## Nova 5
+- Premium responsive design, metadata and local CSS; RU/KA/EN interface additions.
+- CRM: profiles, corporate account details (single account, not multi-user organizations), customer stages and private notes. Page size 50.
+- Loyalty: 1 point per GEL received (rounded down); 100 points per invited customer with first positive recorded payment. Points are informational; no redemption or cash transfer yet. Referral claim before first order.
+- Repeat booking and weekly/fortnightly series of 2–8 appointments; created explicitly as pending orders, not unattended recurring billing or guaranteed availability.
+- Quality checklist required before completion; private before/after JPEG/PNG/WebP up to 2 MB each. Only assigned cleaners can upload while in progress. No public image URLs; avoid people/documents. Free Storage quota applies.
+- Cash report: received payments minus recorded expenses (including manual payouts); not accrual accounting profit. CSV summary + up to 500 expense lines, formula injection protection. Expenses are append-only; no automatic payouts.
+- DB migrations nova_premium_crm_loyalty_quality_business and nova_quality_completion_and_referral_lock applied. Test all roles, storage upload and browser workflows before public launch.

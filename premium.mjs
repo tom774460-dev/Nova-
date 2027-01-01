@@ -1,0 +1,3 @@
+export function seriesDates(iso,days,count){if(![7,14].includes(days)||!Number.isInteger(count)||count<2||count>8)throw Error('Invalid schedule');const start=Date.parse(iso);if(!Number.isFinite(start))throw Error('Invalid date');return Array.from({length:count},(_,j)=>new Date(start+j*days*86400000).toISOString())}
+export function csvCell(value){let s=String(value??'');if(/^[\s\uFEFF]*[=+\-@]/.test(s)||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
+export function validPhoto(file){return !!file&&['image/jpeg','image/png','image/webp'].includes(file.type)&&file.size>0&&file.size<=2097152}

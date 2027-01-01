@@ -1,11 +1,13 @@
+import {t,locale,lang,serviceName,translatePage} from './i18n.mjs';
+import {discounted,validPromo,monthBounds} from './features.mjs';
 import {estimate,bookingPayload} from './booking.mjs';
 import {roleOf,allowedStatuses,parsePrice,passwordValid} from './management.mjs';
 const $=id=>document.getElementById(id);
 let db,user=null,services=[],catalogReady=false,authReady=false,authBusy=false,bookingBusy=false,ordersVersion=0,recovery=false,page=0,mutationBusy=false,serviceVersion=0;
-const msg=t=>{$('message').textContent=t};
-const fail=e=>msg(e?.message||String(e));
+const msg=value=>{$('message').textContent=t(value)};
+const fail=e=>msg(t(e?.message||String(e)));
 const fields=()=>Object.fromEntries(['service','city','area','address','date','notes','payment'].map(id=>[id,$(id).value]));
-const money=n=>new Intl.NumberFormat('ru-GE',{style:'currency',currency:'GEL'}).format(n);
+const money=n=>new Intl.NumberFormat(locale,{style:'currency',currency:'GEL'}).format(n);
 function controls(){
   $('login').disabled=$('signup').disabled=$('forgot').disabled=!authReady||authBusy||!navigator.onLine;
   $('reset-submit').disabled=authBusy||!navigator.onLine;
@@ -15,26 +17,26 @@ function controls(){
 function quote(){
   const s=services.find(s=>s.id===$('service').value);
   const n=s?estimate(s.rate,$('area').value):null;
-  $('price').textContent=n===null?'':money(n);
+  $('price').textContent=n===null?'':money(promoCode===$('promo-code').value.trim().toUpperCase()?discounted(n,promoPercent):n);
 }
 async function catalog(){
   catalogReady=false;controls();
   try{
-    const {data,error}=await db.from('services').select('id,name_ru,rate').eq('active',true).order('name_ru');
+    const {data,error}=await db.from('services').select('id,name_ru,name_en,name_ka,rate').eq('active',true).order('name_ru');
     if(error)throw error;
     const selected=$('service').value;
     services=data||[];
-    $('service').replaceChildren(...(services.length?services.map(s=>new Option(s.name_ru,s.id)):[new Option('Нет доступных услуг','')]));
+    $('service').replaceChildren(...(services.length?services.map(s=>new Option(serviceName(s),s.id)):[new Option(t("Нет доступных услуг"),'')]));
     if(services.some(s=>s.id===selected))$('service').value=selected;
     catalogReady=true;
-    $('catalog-status').textContent=services.length?'':'Пока нет доступных услуг.';
+    $('catalog-status').textContent=services.length?'':t("Пока нет доступных услуг.");
   }catch(e){
-    services=[];$('service').replaceChildren(new Option('Каталог недоступен',''));
-    $('catalog-status').textContent='Не удалось загрузить услуги. Попробуйте обновить каталог.';
+    services=[];$('service').replaceChildren(new Option(t("Каталог недоступен"),''));
+    $('catalog-status').textContent=t("Не удалось загрузить услуги. Попробуйте обновить каталог.");
   }finally{quote();controls()}
 }
-const statusNames={pending:'Ожидает подтверждения',confirmed:'Подтверждён',in_progress:'В работе',completed:'Завершён',cancelled:'Отменён'};
-const cityNames={Tbilisi:'Тбилиси',Batumi:'Батуми'};
+const statusNames={pending:t("Ожидает подтверждения"),confirmed:t("Подтверждён"),in_progress:t("В работе"),completed:t("Завершён"),cancelled:t("Отменён")};
+const cityNames={Tbilisi:t("Тбилиси"),Batumi:t("Батуми")};
 function el(tag,text){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n}
 function action(label,fn){const b=el('button',label);b.type='button';b.disabled=!navigator.onLine;b.onclick=fn;return b}
 function labeled(label,input){const l=el('label',label);l.append(input);return l}
@@ -48,41 +50,58 @@ async function mutate(o,patch){
     query=o.final_price==null?query.is('final_price',null):query.eq('final_price',o.final_price);
     const {data,error}=await query.select('id').maybeSingle();
     if(error)throw error;
-    if(!data)throw Error('Заказ уже изменён или доступ закрыт. Обновите список.');
-    if(user?.id===id){msg('Заказ обновлён');await orders()}
+    if(!data)throw Error(t("Заказ уже изменён или доступ закрыт. Обновите список."));
+    if(user?.id===id){msg(t("Заказ обновлён"));await orders();void refreshExtras()}
   }catch(e){fail(e)}finally{mutationBusy=false;controls()}
 }
 function renderOrder(o,role,cleaners,directoryOk){
   const card=el('article');
   card.append(el('h3',(cityNames[o.city]||o.city)+' · '+(statusNames[o.status]||o.status)),
-    el('p',o.address),el('p',new Date(o.scheduled_at).toLocaleString('ru-GE',{timeZone:'Asia/Tbilisi'})+' · '+o.area+' м²'),
-    el('p','Услуга: '+(services.find(s=>s.id===o.service_id)?.name_ru||o.service_id)),
-    el('p',o.final_price==null?'Цена уточняется':money(Number(o.final_price))),
-    el('p','Оплата: '+(o.payment_method==='cash'?'наличные':'перевод')));
-  if(o.notes)card.append(el('p','Комментарий: '+o.notes));
-  card.append(el('small','Заказ: '+o.id));
+    el('p',o.address),el('p',new Date(o.scheduled_at).toLocaleString(locale,{timeZone:'Asia/Tbilisi'})+' · '+o.area+' м²'),
+    el('p',t("Услуга: ")+(serviceName(services.find(s=>s.id===o.service_id))||o.service_id)),
+    el('p',o.final_price==null?t("Цена уточняется"):money(Number(o.final_price))),
+    el('p',t("Оплата: ")+(o.payment_method==='cash'?t("наличные"):t("перевод"))));
+  if(o.quoted_price!=null)card.append(el('p',t('Расчёт с учётом скидки')+': '+money(Number(o.quoted_price))+(o.promo_code?' · '+o.promo_code+' (-'+o.discount_percent+'%)':'')));
+  if(o.notes)card.append(el('p',t("Комментарий: ")+o.notes));
+  card.append(el('small',t("Заказ: ")+o.id));
   if(role==='admin'){
-    card.append(el('small','Клиент: '+o.customer_id));
-    if(o.cleaner_id)card.append(el('p','Исполнитель: '+(cleaners.find(c=>c.id===o.cleaner_id)?.full_name||o.cleaner_id)));
+    card.append(el('small',t("Клиент: ")+o.customer_id));
+    if(o.cleaner_id)card.append(el('p',t("Исполнитель: ")+(cleaners.find(c=>c.id===o.cleaner_id)?.full_name||o.cleaner_id)));
     if(!['completed','cancelled'].includes(o.status)){
       const canAssign=['pending','confirmed'].includes(o.status)&&directoryOk;
-      const choices=[['','Не назначен'],...cleaners.map(c=>[c.id,c.full_name])];
-      if(o.cleaner_id&&!cleaners.some(c=>c.id===o.cleaner_id))choices.push([o.cleaner_id,'Текущий исполнитель (недоступен)']);
+      const choices=[['',t("Не назначен")],...cleaners.map(c=>[c.id,c.full_name])];
+      if(o.cleaner_id&&!cleaners.some(c=>c.id===o.cleaner_id))choices.push([o.cleaner_id,t("Текущий исполнитель (недоступен)")]);
       const cleaner=picker(choices,o.cleaner_id||'');cleaner.disabled=!canAssign;
       const price=el('input');price.type='text';price.inputMode='decimal';price.value=o.final_price??'';
       const status=picker([[o.status,statusNames[o.status]]],o.status);
       const updateOptions=()=>{const selected=status.value;const opts=[o.status,...allowedStatuses(role,o.status,!!cleaner.value)];status.replaceChildren(...opts.map(v=>new Option(statusNames[v],v)));status.value=opts.includes(selected)?selected:o.status};
       cleaner.onchange=updateOptions;updateOptions();
-      card.append(labeled('Исполнитель',cleaner),labeled('Итоговая цена, ₾ (пусто — уточняется)',price),labeled('Статус',status),action('Сохранить изменения',async()=>{
-        try{const patch={status:status.value,final_price:parsePrice(price.value)};if(canAssign)patch.cleaner_id=cleaner.value||null;if(status.value==='cancelled'&&!confirm('Отменить заказ?'))return;await mutate(o,patch)}catch(e){fail(e)}
+      card.append(labeled(t("Исполнитель"),cleaner),labeled(t("Итоговая цена, ₾ (пусто — уточняется)"),price),labeled(t("Статус"),status),action(t("Сохранить изменения"),async()=>{
+        try{const patch={status:status.value,final_price:parsePrice(price.value)};if(canAssign)patch.cleaner_id=cleaner.value||null;if(status.value==='cancelled'&&!confirm(t("Отменить заказ?")))return;await mutate(o,patch)}catch(e){fail(e)}
       }));
-      if(!directoryOk)card.append(el('small','Список исполнителей недоступен. Назначение отключено.'));
+      if(!directoryOk)card.append(el('small',t("Список исполнителей недоступен. Назначение отключено.")));
     }
   }else{
     for(const next of allowedStatuses(role,o.status,role!=='cleaner'||o.cleaner_id===user?.id)){
-      const label=next==='cancelled'?'Отменить заказ':next==='in_progress'?'Начать уборку':'Завершить уборку';
-      card.append(action(label,()=>{if(next!=='cancelled'||confirm('Отменить заявку?'))void mutate(o,{status:next})}));
+      const label=next==='cancelled'?t("Отменить заказ"):next==='in_progress'?t("Начать уборку"):t("Завершить уборку");
+      card.append(action(label,()=>{if(next!=='cancelled'||confirm(t("Отменить заявку?")))void mutate(o,{status:next})}));
     }
+  }
+  if(role==='customer'&&o.status==='completed'&&o.customer_id===user?.id){
+    const rating=picker([1,2,3,4,5].map(v=>[String(v),String(v)+' ★']),'5'),comment=el('textarea');comment.maxLength=1000;
+    card.append(labeled(t('Оценка'),rating),labeled(t('Комментарий'),comment),action(t('Оставить отзыв'),()=>void extraWrite(async()=>{
+      const {error}=await db.from('reviews').insert({order_id:o.id,rating:Number(rating.value),comment:comment.value.trim()||null});
+      if(error)throw error;msg(t('Отзыв сохранён'));comment.value='';await orders();
+    })));
+  }
+  if(role==='admin'&&o.status==='completed'&&o.final_price!=null&&o.cleaner_id){
+    const amount=el('input');amount.inputMode='decimal';card.append(labeled(t('Начисление клинеру, ₾'),amount),action(t('Сохранить начисление'),()=>void extraWrite(async()=>{
+      const n=parsePrice(amount.value);if(n===null||n>Number(o.final_price))throw Error(t('Проверьте сумму'));
+      const {error}=await db.from('earnings').upsert({order_id:o.id,cleaner_id:o.cleaner_id,amount:n},{onConflict:'order_id'});
+      if(error)throw error;msg(t('Начисление сохранено'));void refreshExtras();
+    })),action(t('Отметить оплату полученной'),()=>{if(confirm(t('Подтвердить получение полной оплаты?')))void extraWrite(async()=>{
+      const {error}=await db.from('nova_receipts').insert({order_id:o.id});if(error)throw error;msg(t('Оплата записана'));void refreshExtras();
+    })}));
   }
   return card;
 }
@@ -90,9 +109,9 @@ async function orders(){
   const id=user?.id,role=roleOf(user),version=++ordersVersion;
   if(!id||recovery)return;
   $('refresh').disabled=true;$('prev-page').disabled=$('next-page').disabled=true;
-  $('orders').textContent='Загрузка…';$('order-summary').textContent='';
+  $('orders').textContent=t("Загрузка…");$('order-summary').textContent='';
   try{
-    let query=db.from('orders').select('id,customer_id,cleaner_id,service_id,city,address,area,scheduled_at,notes,status,final_price,payment_method,created_at',{count:'exact'}).order('created_at',{ascending:false}).order('id').range(page*25,page*25+24);
+    let query=db.from('orders').select('id,customer_id,cleaner_id,service_id,city,address,area,scheduled_at,notes,status,final_price,payment_method,created_at,promo_code,discount_percent,quoted_price',{count:'exact'}).order('created_at',{ascending:false}).order('id').range(page*25,page*25+24);
     if(role==='cleaner')query=query.eq('cleaner_id',id);
     if(role==='customer')query=query.eq('customer_id',id);
     if($('filter-status').value)query=query.eq('status',$('filter-status').value);
@@ -103,37 +122,40 @@ async function orders(){
     const data=result.data||[],count=result.count??data.length;
     if(page>0&&!data.length){page--;void orders();return}
     $('orders').replaceChildren(...data.map(o=>renderOrder(o,role,directory.data||[],!directory.error)));
-    if(!data.length)$('orders').textContent='Нет заказов';
-    $('order-summary').textContent='Найдено: '+count+' · Страница '+(page+1)+' из '+Math.max(1,Math.ceil(count/25));
+    if(!data.length)$('orders').textContent=t("Нет заказов");
+    $('order-summary').textContent=t("Найдено: ")+count+t(" · Страница ")+(page+1)+t(" из ")+Math.max(1,Math.ceil(count/25));
     $('prev-page').disabled=page===0;$('next-page').disabled=(page+1)*25>=count;
-  }catch(e){if(version===ordersVersion&&user?.id===id)$('orders').textContent='Не удалось загрузить заказы. Нажмите «Обновить».';
+  }catch(e){if(version===ordersVersion&&user?.id===id)$('orders').textContent=t("Не удалось загрузить заказы. Нажмите «Обновить».");
   }finally{if(version===ordersVersion)$('refresh').disabled=false}
 }
 async function adminCatalog(){
   if(!user||roleOf(user)!=='admin'||recovery)return;
   const id=user.id,version=++serviceVersion;
-  $('admin-services').textContent='Загрузка…';
+  $('admin-services').textContent=t("Загрузка…");
   try{
-    const {data,error}=await db.from('services').select('id,name_ru,rate,active').order('name_ru');
+    const {data,error}=await db.from('services').select('id,name_ru,name_en,name_ka,rate,active').order('name_ru');
     if(version!==serviceVersion||user?.id!==id||roleOf(user)!=='admin'||recovery)return;
     if(error)throw error;
     $('admin-services').replaceChildren(...(data||[]).map(s=>{
       const card=el('article'),rate=el('input'),active=el('input');rate.value=s.rate;rate.inputMode='decimal';active.type='checkbox';active.style.width='auto';active.checked=!!s.active;
-      card.append(el('h3',s.name_ru),labeled('Тариф за м², ₾',rate),labeled('Активна ',active),action('Сохранить тариф',async()=>{
+      card.append(el('h3',serviceName(s)),labeled(t("Тариф за м², ₾"),rate),labeled(t("Активна "),active),action(t("Сохранить тариф"),async()=>{
         if(mutationBusy||roleOf(user)!=='admin'||recovery)return;
         mutationBusy=true;controls();
-        try{const n=parsePrice(rate.value);if(n===null)throw Error('Введите тариф');
+        try{const n=parsePrice(rate.value);if(n===null)throw Error(t("Введите тариф"));
           const {data,error}=await db.from('services').update({rate:n,active:active.checked}).eq('id',s.id).select('id').maybeSingle();
-          if(error)throw error;if(!data)throw Error('Нет доступа');msg('Тариф обновлён');await catalog();await adminCatalog();
+          if(error)throw error;if(!data)throw Error(t("Нет доступа"));msg(t("Тариф обновлён"));await catalog();await adminCatalog();
         }catch(e){fail(e)}finally{mutationBusy=false;controls()}
       }));return card;
     }));
-    if(!data?.length)$('admin-services').textContent='Нет услуг';
-  }catch(e){if(version===serviceVersion)$('admin-services').textContent='Ошибка загрузки тарифов'}
+    if(!data?.length)$('admin-services').textContent=t("Нет услуг");
+  }catch(e){if(version===serviceVersion)$('admin-services').textContent=t("Ошибка загрузки тарифов")}
 }
 function session(next){
   const changed=user?.id!==next?.id||roleOf(user)!==roleOf(next);
   user=next||null;authReady=true;
+  $('extras').hidden=!user||recovery;$('admin-extra').hidden=!user||roleOf(user)!=='admin';$('staff-extra').hidden=!user||roleOf(user)==='customer';$('language').disabled=recovery;
+  if(changed||recovery){++extrasVersion;for(const k of ['calendar','notices','ratings','income','finance','promo-list','admin-reviews'])$(k).replaceChildren();promoCode='';promoPercent=0;$('promo-code').value='';$('promo-result').textContent='';}
+  if(user&&!recovery&&changed)void refreshExtras();
   $('auth').hidden=!!user||recovery;$('account').hidden=!user||recovery;$('history').hidden=!user||recovery;
   $('recovery').hidden=!recovery;$('booking-section').hidden=recovery||!!user&&roleOf(user)!=='customer';$('admin-catalog').hidden=!user||roleOf(user)!=='admin'||recovery;
   if(changed){
@@ -141,8 +163,8 @@ function session(next){
     $('address').value='';$('notes').value='';
   }
   if(user&&!recovery){
-    $('orders-title').textContent=roleOf(user)==='admin'?'Управление заказами':roleOf(user)==='cleaner'?'Мои задания':'Мои заказы';
-    $('role').textContent=({admin:'Администрация',cleaner:'Кабинет клинера'})[user.app_metadata?.nova_role]||'Кабинет клиента';
+    $('orders-title').textContent=roleOf(user)==='admin'?t("Управление заказами"):roleOf(user)==='cleaner'?t("Мои задания"):t("Мои заказы");
+    $('role').textContent=({admin:t("Администрация"),cleaner:t("Кабинет клинера")})[user.app_metadata?.nova_role]||t("Кабинет клиента");
     if(changed){void orders();if(roleOf(user)==='admin')void adminCatalog();}
   }
   $('password').value='';controls();
@@ -155,20 +177,20 @@ async function authAction(kind){
   try{
     if(kind==='logout'){
       const {error}=await db.auth.signOut();if(error)throw error;
-      recovery=false;session(null);msg('Вы вышли из аккаунта');
+      recovery=false;session(null);msg(t("Вы вышли из аккаунта"));
     }else if(kind==='forgot'){
       const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});
-      if(error)throw error;msg('Если аккаунт существует, проверьте почту для восстановления пароля.');
+      if(error)throw error;msg(t("Если аккаунт существует, проверьте почту для восстановления пароля."));
     }else if(kind==='signup'){
-      if(password.length<8)throw Error('Минимум 8 символов');
+      if(password.length<8)throw Error(t("Минимум 8 символов"));
       const {data,error}=await db.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}});
       if(error)throw error;
       session(data.session?.user||null);
-      msg(data.session?'Регистрация выполнена':'Проверьте почту для подтверждения регистрации');
+      msg(data.session?t("Регистрация выполнена"):t("Проверьте почту для подтверждения регистрации"));
     }else{
       const {data,error}=await db.auth.signInWithPassword({email,password});
       if(error)throw error;
-      session(data.user);msg('Вход выполнен');
+      session(data.user);msg(t("Вход выполнен"));
     }
   }catch(e){fail(e)}finally{authBusy=false;controls()}
 }
@@ -182,13 +204,13 @@ $('reset-cancel').onclick=()=>void authAction('logout');
 $('reset-form').onsubmit=async e=>{
   e.preventDefault();if(!recovery||!user||authBusy)return;
   const password=$('new-password').value;
-  if(!passwordValid(password,$('confirm-password').value)){msg('Пароли должны совпадать и содержать минимум 8 символов');return}
+  if(!passwordValid(password,$('confirm-password').value)){msg(t("Пароли должны совпадать и содержать минимум 8 символов"));return}
   authBusy=true;controls();
   try{
     const {error}=await db.auth.updateUser({password});if(error)throw error;
     $('reset-form').reset();
     const result=await db.auth.signOut();if(result.error)throw result.error;
-    recovery=false;session(null);msg('Пароль обновлён. Войдите с новым паролем.');
+    recovery=false;session(null);msg(t("Пароль обновлён. Войдите с новым паролем."));
   }catch(e){fail(e)}finally{authBusy=false;controls()}
 };
 for(const key of ['filter-status','filter-city'])$(key).onchange=()=>{page=0;void orders()};
@@ -198,33 +220,92 @@ $('admin-reload').onclick=()=>void adminCatalog();
 $('reload-catalog').onclick=()=>{if(db)void catalog()};
 $('booking').onsubmit=async e=>{
   e.preventDefault();if(bookingBusy)return;
-  if(!user||recovery||roleOf(user)!=='customer'||!catalogReady||!navigator.onLine){msg('Для заказа войдите в аккаунт и подключитесь к интернету');return}
+  if(!user||recovery||roleOf(user)!=='customer'||!catalogReady||!navigator.onLine){msg(t("Для заказа войдите в аккаунт и подключитесь к интернету"));return}
   let payload;
   try{payload=bookingPayload(fields(),services)}catch(e){fail(e);return}
   bookingBusy=true;controls();
   const customer=user.id;
   try{
-    const {error}=await db.from('orders').insert(payload);
+    const {error}=await db.from('orders').insert({...payload,promo_code:$('promo-code').value.trim().toUpperCase()||null});
     if(error)throw error;
-    if(user?.id===customer){$('address').value='';$('date').value='';$('notes').value='';msg('Заявка сохранена');await orders()}
+    if(user?.id===customer){$('address').value='';$('date').value='';$('notes').value='';$('promo-code').value='';promoCode='';promoPercent=0;quote();$('promo-result').textContent='';msg(t("Заявка сохранена"));await orders();void refreshExtras()}
   }catch(e){fail(e)}finally{bookingBusy=false;controls()}
 };
-window.addEventListener('offline',()=>{msg('Нет интернета. Отправка заявок недоступна.');controls()});
-window.addEventListener('online',()=>{controls();if(db){msg('Соединение восстановлено');void catalog();if(user&&!recovery){void orders();if(roleOf(user)==='admin')void adminCatalog()}}else location.reload()});
+window.addEventListener('offline',()=>{msg(t("Нет интернета. Отправка заявок недоступна."));controls()});
+window.addEventListener('online',()=>{controls();if(db){msg(t("Соединение восстановлено"));void catalog();if(user&&!recovery){void orders();if(roleOf(user)==='admin')void adminCatalog()}}else location.reload()});
 async function init(){
   controls();
   try{
     const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm');
     db=createClient('https://fparxeukjuhrgzzzvyrs.supabase.co','sb_publishable_ZQvfb71i0n80sEwEwJ7ikw_jZQTl-Vw');
     db.auth.onAuthStateChange((event,current)=>{setTimeout(()=>{
-      if(event==='PASSWORD_RECOVERY'){recovery=true;++ordersVersion;++serviceVersion;$('orders').replaceChildren();$('admin-services').replaceChildren();session(current?.user);msg('Установите новый пароль.');return;}
+      if(event==='PASSWORD_RECOVERY'){recovery=true;++ordersVersion;++serviceVersion;$('orders').replaceChildren();$('admin-services').replaceChildren();session(current?.user);msg(t("Установите новый пароль."));return;}
       if(event==='SIGNED_OUT')recovery=false;
       if(event==='TOKEN_REFRESHED'&&user?.id===current?.user?.id&&user?.app_metadata?.nova_role===current?.user?.app_metadata?.nova_role)return;
       session(current?.user);
-      if(event==='INITIAL_SESSION'&&!recovery)msg(navigator.onLine?'':'Нет интернета. Для отправки заявки подключитесь к сети.');
+      if(event==='INITIAL_SESSION'&&!recovery)msg(navigator.onLine?'':t("Нет интернета. Для отправки заявки подключитесь к сети."));
     },0)});
     await catalog();
-  }catch(e){msg('Не удалось подключить приложение. Проверьте интернет и обновите страницу.')}
+  }catch(e){msg(t("Не удалось подключить приложение. Проверьте интернет и обновите страницу."))}
 }
+
+let promoCode='',promoPercent=0,extrasVersion=0,extraBusy=false;
+$('calendar-month').value=new Date(Date.now()+14400000).toISOString().slice(0,7);
+$('promo-code').oninput=()=>{promoCode='';promoPercent=0;$('promo-result').textContent='';quote()};
+$('promo-check').onclick=async()=>{
+  if(!db||!user||recovery){msg(t('Войдите для проверки скидки'));return}
+  const code=$('promo-code').value.trim().toUpperCase(),id=user.id;
+  if(!validPromo(code)){msg(t('Промокод недействителен'));return}
+  try{const {data,error}=await db.rpc('nova_promo_discount',{p_code:code});if(error)throw error;
+    if(user?.id!==id||$('promo-code').value.trim().toUpperCase()!==code)return;
+    promoCode=data==null?'':code;promoPercent=data==null?0:Number(data);$('promo-result').textContent=data==null?t('Промокод недействителен'):t('Скидка')+': '+data+'%';quote();
+  }catch(e){fail(e)}
+};
+async function extraWrite(fn){if(extraBusy||!user||recovery||!navigator.onLine)return;extraBusy=true;try{await fn()}catch(e){fail(e)}finally{extraBusy=false}}
+function listInto(id,rows,render){$(id).replaceChildren(...(rows.length?rows.map(render):[el('p',t('Нет данных'))]))}
+function rowText(text){return el('article',text)}
+async function refreshExtras(){
+  if(!db||!user||recovery)return;
+  const id=user.id,role=roleOf(user),v=++extrasVersion;
+  const current=()=>v===extrasVersion&&user?.id===id&&!recovery;
+  let bounds;try{bounds=monthBounds($('calendar-month').value)}catch{return}
+  const [from,to]=bounds;
+  async function load(key,request,render){try{const {data,error}=await request;if(!current())return;if(error)throw error;render(data)}catch(e){if(current())$(key).textContent=t('Не удалось загрузить данные')}}
+  let calendar=db.from('orders').select('scheduled_at,city,address,status').gte('scheduled_at',from).lt('scheduled_at',to).neq('status','cancelled').order('scheduled_at').limit(500);
+  if(role==='customer')calendar=calendar.eq('customer_id',id);if(role==='cleaner')calendar=calendar.eq('cleaner_id',id);
+  const tasks=[load('calendar',calendar,data=>listInto('calendar',data||[],o=>rowText(new Date(o.scheduled_at).toLocaleString(locale,{timeZone:'Asia/Tbilisi'})+' · '+(cityNames[o.city]||o.city)+' · '+o.address+' · '+(statusNames[o.status]||o.status)))),
+  load('notices',db.from('notifications').select('id,message,read_at,created_at').eq('user_id',id).order('created_at',{ascending:false}).limit(50),data=>listInto('notices',data||[],n=>{
+    const labels={'order:pending':t('Новая заявка'),'order:assigned':t('Назначена уборка'),'order:unassigned':t('Назначение отменено')};
+    const card=rowText((labels[n.message]||statusNames[n.message.replace('order:','')]||n.message)+' · '+new Date(n.created_at).toLocaleString(locale,{timeZone:'Asia/Tbilisi'}));
+    if(!n.read_at)card.append(action(t('Отметить прочитанным'),()=>void extraWrite(async()=>{const {error}=await db.from('notifications').update({read_at:new Date().toISOString()}).eq('id',n.id).eq('user_id',id);if(error)throw error;void refreshExtras()})));return card;
+  }))];
+  if(role!=='customer'){
+    const ratingRequest=db.rpc('nova_cleaner_ratings');
+    tasks.push(load('ratings',ratingRequest,data=>listInto('ratings',data||[],x=>rowText((role==='admin'?x.cleaner_id+' · ':'')+x.rating+' / 5 ★ · '+t('Отзывы')+': '+x.reviews_count))));
+    let earnings=db.from('earnings').select('order_id,cleaner_id,amount,created_at').gte('created_at',from).lt('created_at',to).order('created_at',{ascending:false}).limit(500);
+    if(role==='cleaner')earnings=earnings.eq('cleaner_id',id);
+    $('income-title').textContent=t(role==='admin'?'Начислено клинерам':'Мои начисления');
+    tasks.push(load('income',earnings,data=>listInto('income',data||[],x=>rowText(new Date(x.created_at).toLocaleDateString(locale,{timeZone:'Asia/Tbilisi'})+' · '+money(Number(x.amount))+' · '+x.order_id))));
+  }
+  if(role==='admin'){
+    tasks.push(load('finance',db.rpc('nova_finance',{p_from:from,p_to:to}),x=>{
+      if(!x){$('finance').textContent=t('Нет данных');return}
+      $('finance').replaceChildren(...[['Заказов',x.orders],['Завершено',x.completed],['Стоимость завершённых заказов',money(Number(x.completed_value))],['Получено оплат',money(Number(x.received))],['Начислено клинерам',money(Number(x.accrued))]].map(([k,val])=>rowText(t(k)+': '+val)));
+    }),load('promo-list',db.from('promotions').select('code,discount_percent,active,expires_at').order('code').limit(200),data=>listInto('promo-list',data||[],x=>{const card=rowText(x.code+' · '+x.discount_percent+'% · '+(x.active?'✓':'—'));card.append(action(t('Создать / обновить'),()=>{$('promo-admin-code').value=x.code;$('promo-admin-percent').value=x.discount_percent;$('promo-admin-active').checked=!!x.active;$('promo-admin-expiry').value=x.expires_at?new Date(Date.parse(x.expires_at)+14400000-1).toISOString().slice(0,10):'';}));return card})),
+    load('admin-reviews',db.from('reviews').select('order_id,rating,comment,created_at').order('created_at',{ascending:false}).limit(100),data=>listInto('admin-reviews',data||[],x=>rowText(x.rating+' / 5 ★ · '+x.order_id+' · '+(x.comment||'')))));
+  }
+  await Promise.all(tasks);
+}
+$('calendar-month').onchange=()=>void refreshExtras();
+$('extras-refresh').onclick=()=>void refreshExtras();
+$('promo-form').onsubmit=e=>{e.preventDefault();if(roleOf(user)!=='admin')return;void extraWrite(async()=>{
+  const code=$('promo-admin-code').value.trim().toUpperCase(),percent=Number($('promo-admin-percent').value),day=$('promo-admin-expiry').value;
+  if(!validPromo(code)||!Number.isInteger(percent)||percent<1||percent>100)throw Error(t('Проверьте код и процент скидки'));
+  const expires=day?new Date(Date.parse(day+'T00:00:00+04:00')+86400000).toISOString():null;
+  const {error}=await db.from('promotions').upsert({code,discount_percent:percent,active:$('promo-admin-active').checked,expires_at:expires},{onConflict:'code'});
+  if(error)throw error;msg(t('Промокод сохранён'));void refreshExtras();
+})};
+translatePage();
+
 void init();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(e=>console.warn('Service worker:',e));

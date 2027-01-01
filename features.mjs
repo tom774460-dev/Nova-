@@ -1,0 +1,3 @@
+export function discounted(base,percent){return Math.round(base*(100-percent))/100}
+export function validPromo(code){return /^[A-Z0-9_-]{2,32}$/.test(code.trim().toUpperCase())}
+export function monthBounds(month){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error("Invalid month");const [y,m]=month.split("-").map(Number);const start=new Date(month+"-01T00:00:00+04:00");const next=(m===12?String(y+1)+"-01":String(y)+"-"+String(m+1).padStart(2,"0"));return [start.toISOString(),new Date(next+"-01T00:00:00+04:00").toISOString()]}

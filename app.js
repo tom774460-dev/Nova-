@@ -1,4 +1,4 @@
-import {forecast,reviewTopics,assistantIntent,marketingSource} from './growth.mjs';
+import {forecast,reviewTopics,assistantIntent,marketingSource,encryptBackup} from './growth.mjs';
 import {addonTotal,recommendService,georgiaISO} from './market.mjs';
 import {sameDates,withinHorizon} from './launch.mjs';
 import {seriesDates,csvCell,validPhoto} from './premium.mjs';
@@ -494,7 +494,7 @@ $('mfa-verify').onclick=()=>void extraWrite(async()=>{if(!mfaFactor||mfaOwner!==
 let growthVersion=0, pendingMfa=false;
 function growthSession(changed){
  const role=roleOf(user);$('growth-section').hidden=!user||recovery||!['admin','customer'].includes(role);$('growth-admin').hidden=role!=='admin';
- if(changed||recovery||!user){++growthVersion;for(const key of ['plan-data','stock-data','forecast-data','review-summary','source-data'])$(key).replaceChildren();$('plan-form').reset();$('marketing-source').value='';$('assistant-text').value='';pendingMfa=false;$('mfa-cancel').hidden=true}
+ if(changed||recovery||!user){++growthVersion;for(const key of ['plan-data','stock-data','forecast-data','review-summary','review-topics','source-data'])$(key).replaceChildren();$('plan-form').reset();$('backup-password').value='';$('backup-confirm').value='';$('marketing-source').value='';$('assistant-text').value='';pendingMfa=false;$('mfa-cancel').hidden=true}
  if(user&&!recovery&&changed&&['admin','customer'].includes(role))void loadGrowth();
 }
 async function loadGrowth(){
@@ -510,12 +510,12 @@ async function loadGrowth(){
  load('forecast-data',db.rpc('nova_weekly_demand'),rows=>{const x=forecast(rows||[]);$('forecast-data').replaceChildren(rowText(t('Прогноз на следующую неделю')+': '+(x===null?t('Недостаточно истории для прогноза'):x)),el('p',t('Среднее за последние 4 завершённые недели')),...(rows||[]).map(row=>rowText(row.week+' · '+row.orders_count)))}),
  load('review-summary',db.rpc('nova_review_summary'),x=>{if(!x)return;$('review-summary').replaceChildren(rowText(t('Средняя оценка')+': '+(x.average??'—')),rowText(t('Низкие оценки')+': '+x.low),rowText(t('Высокие оценки')+': '+x.high))}),
  load('source-data',db.rpc('nova_marketing_summary'),rows=>listInto('source-data',rows||[],x=>rowText(x.source+' · '+x.orders_count+' / '+x.completed_count+' · '+money(Number(x.received))))));
- tasks.push((async()=>{try{const {data,error}=await db.from('reviews').select('comment').lte('rating',2).gte('created_at',new Date(Date.now()-90*86400000).toISOString()).order('created_at',{ascending:false}).limit(100);if(error||!current())return;const counts={quality:0,timing:0,price:0,communication:0};for(const x of data||[])for(const k of reviewTopics(x.comment))counts[k]++;$('review-summary').append(el('p',t('Темы по ключевым словам, последние 100 низких оценок')),...Object.entries(counts).map(([k,n])=>rowText(t({quality:'Качество',timing:'Сроки',price:'Цена',communication:'Общение'}[k])+': '+n)))}catch{}})());
+ tasks.push((async()=>{try{const {data,error}=await db.from('reviews').select('comment').lte('rating',2).gte('created_at',new Date(Date.now()-90*86400000).toISOString()).order('created_at',{ascending:false}).limit(100);if(error||!current())return;const counts={quality:0,timing:0,price:0,communication:0};for(const x of data||[])for(const k of reviewTopics(x.comment))counts[k]++;$('review-topics').replaceChildren(el('p',t('Темы по ключевым словам, последние 100 низких оценок')),...Object.entries(counts).map(([k,n])=>rowText(t({quality:'Качество',timing:'Сроки',price:'Цена',communication:'Общение'}[k])+': '+n)))}catch{}})());
  }await Promise.all(tasks);
 }
 $('growth-refresh').onclick=()=>void loadGrowth();
 $('plan-form').onsubmit=e=>{e.preventDefault();void extraWrite(async()=>{const {error}=await db.from('nova_plans').insert({customer_id:$('plan-customer').value.trim(),kind:$('plan-kind').value,name:$('plan-name').value.trim(),total_visits:Number($('plan-count').value),expires_on:$('plan-expiry').value});if(error)throw error;e.target.reset();void loadGrowth()})};
-$('backup-export').onclick=()=>{if(!confirm(t('Скачать конфиденциальную выгрузку?')))return;void extraWrite(async()=>{const owner=user?.id;const {data,error}=await db.rpc('nova_business_export');if(error)throw error;if(!data||user?.id!==owner||roleOf(user)!=='admin'||recovery)return;saveBlob(new Blob([JSON.stringify(data)],{type:'application/json'}),'nova-private-'+new Date().toISOString().slice(0,10)+'.json')})};
+$('backup-export').onclick=()=>{if(!confirm(t('Скачать конфиденциальную выгрузку?')))return;void extraWrite(async()=>{const owner=user?.id;const password=$('backup-password').value;if(password.length<12||password!==$('backup-confirm').value)throw Error(t('Пароли не совпадают или слишком короткие'));$('backup-password').value='';$('backup-confirm').value='';const {data,error}=await db.rpc('nova_business_export');if(error)throw error;if(!data||user?.id!==owner||roleOf(user)!=='admin'||recovery)return;const encrypted=await encryptBackup(data,password);if(user?.id!==owner||roleOf(user)!=='admin'||recovery)return;saveBlob(new Blob([JSON.stringify(encrypted)],{type:'application/json'}),'nova-encrypted-'+new Date().toISOString().slice(0,10)+'.json')})};
 $('mfa-cancel').onclick=()=>{if(!pendingMfa||!mfaFactor||mfaOwner!==user?.id||!confirm(t('Удалить выбранный фактор?')))return;void extraWrite(async()=>{const {error}=await db.auth.mfa.unenroll({factorId:mfaFactor});if(error)throw error;pendingMfa=false;mfaFactor=null;$('mfa-cancel').hidden=true;$('mfa-secret').textContent='';$('mfa-enroll').disabled=false})};
 
 translatePage();

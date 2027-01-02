@@ -36,3 +36,19 @@ test('local performance budget with mocked backend',async({page})=>{
   expect(ready).toBeLessThan(5000);
   expect(nav.transferBytes).toBeLessThan(300000);
 });
+
+test('free assistant and additional services',async({page})=>{
+  await page.route('https://cdn.jsdelivr.net/**',route=>route.fulfill({status:200,contentType:'text/javascript',body:stub}));
+  await page.goto('http://127.0.0.1:8080/');
+  await expect(page.locator('#service')).toHaveValue('regular');
+  await page.locator('#assistant-text').fill('обычная уборка');
+  await page.locator('#assistant-choose').click();
+  await expect(page.locator('#assistant-result')).toContainText('Обычная уборка');
+  await page.locator('#area').fill('100');
+  await page.locator('#addons input[value=oven]').check();
+  await expect(page.locator('#price')).toContainText('170');
+  await page.locator('#marketing-source').selectOption('instagram');
+  await expect(page.locator('#submit')).toBeDisabled();
+  await expect(page.locator('#growth-section')).toBeHidden();
+  await expect(page.locator('#mfa-section')).toBeHidden();
+});

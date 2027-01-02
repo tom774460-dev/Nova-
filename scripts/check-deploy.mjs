@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {readFile,readdir} from 'node:fs/promises';
+const expected=['index.html','app.js','booking.mjs','management.mjs','features.mjs','premium.mjs','launch.mjs','market.mjs','growth.mjs','business.mjs','i18n.mjs','premium.css','manifest.json','icon.svg','sw.js','_headers','robots.txt','version.json'];
+assert.deepEqual((await readdir('dist')).sort(),expected.sort());
+const config=await readFile('netlify.toml','utf8');
+assert.match(config,/command = "node scripts\/build\.mjs"/);
+assert.match(config,/publish = "dist"/);
+const headers=await readFile('dist/_headers','utf8');
+for(const rule of ['Content-Security-Policy:','X-Content-Type-Options: nosniff','X-Frame-Options: DENY','frame-ancestors \'none\'','Referrer-Policy: no-referrer','Strict-Transport-Security:','Cache-Control: no-cache'])assert.ok(headers.includes(rule),rule);
+const app=await readFile('dist/app.js','utf8');
+assert.ok(app.includes('https://fparxeukjuhrgzzzvyrs.supabase.co'));
+assert.ok(app.includes('sb_publishable_'));
+assert.ok(!/sb_secret_|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/.test(app),'Do not bundle secret keys or JWTs');
+for(const [,path] of app.matchAll(/from ['"]\.\/([^'"]+)['"]/g))assert.ok(expected.includes(path),'Missing module '+path);
+const release=JSON.parse(await readFile('dist/version.json','utf8'));assert.equal(release.version,'9.1');
+console.log('Netlify deployment package: PASS (18 public files, existing Supabase, headers, no bundled secret keys detected)');

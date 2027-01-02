@@ -4,6 +4,5 @@
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
   Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://fparxeukjuhrgzzzvyrs.supabase.co wss://fparxeukjuhrgzzzvyrs.supabase.co https://cdn.jsdelivr.net; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'
-  Cache-Control: public, max-age=0, must-revalidate
-/sw.js
   Cache-Control: no-cache
+  Strict-Transport-Security: max-age=31536000

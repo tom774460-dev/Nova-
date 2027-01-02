@@ -67,3 +67,6 @@ node --check sw.js
 
 ## Nova 9.1 audit
 - Fixed self-claimed jobs missing a price; same quote policy as dispatch. Consistent order-first locks. Checklist writes lock order and recheck status. Server validates finite and bounded price/rate. Client checks access state before loading private modules, resets booking options and carries add-ons on repeat. Access gate fails closed. Real email, MFA and production URL remain launch checks.
+
+## Netlify hosting
+See [NETLIFY.md](NETLIFY.md). Import existing repository on Free; no Supabase migration needed. Production URL and auth redirect configuration must be verified after publication.

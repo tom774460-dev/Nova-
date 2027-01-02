@@ -1,0 +1,10 @@
+# Nova Cleaning: static hosting, no Netlify Functions or paid integrations.
+[build]
+  command = "node scripts/build.mjs"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[context.production]
+  command = "node scripts/build.mjs"

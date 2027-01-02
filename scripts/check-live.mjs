@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+const raw=process.argv[2];if(!raw)throw Error('Usage: node scripts/check-live.mjs https://your-site.netlify.app');
+const base=new URL(raw);if(base.protocol!=='https:'||base.username||base.password||base.search||base.hash||base.pathname!=='/')throw Error('Provide a clean HTTPS site origin');
+const get=async path=>{const r=await fetch(new URL(path,base),{redirect:'error',signal:AbortSignal.timeout(15000)});assert.ok(r.ok,path+' '+r.status);return r};
+const home=await get('/');const html=await home.text();assert.ok(html.includes('Nova Cleaning'));
+assert.equal(home.headers.get('x-content-type-options'),'nosniff');
+assert.equal(home.headers.get('x-frame-options'),'DENY');
+assert.ok(home.headers.get('content-security-policy')?.includes("frame-ancestors 'none'"));
+assert.ok(home.headers.get('strict-transport-security'));
+const version=await (await get('/version.json')).json();assert.equal(version.release,'netlify-ready-1');
+for(const path of ['/app.js','/sw.js','/premium.css','/manifest.json'])await get(path);
+console.log('Public HTTPS, release and headers: PASS');
+console.log('Auth email, real sign-in, MFA and orders still need manual acceptance tests.');

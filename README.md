@@ -79,3 +79,6 @@ Private account-specific promo codes (reusable until disabled/expired) are valid
 
 ## Nova 10.2 — scheduled reminders
 Supabase pg_cron checks confirmed upcoming bookings every 15 minutes and adds a private in-app reminder for customer and assigned cleaner within two hours before the start. Unique index prevents repeated reminders for the same user, booking and start time. Max 500 new reminders per run. Cron job history for these two jobs is pruned weekly after 14 days. Reminders appear after refreshing notifications; no SMS, email, WhatsApp, Telegram, push delivery or payment provider. First admin must be a real verified account explicitly selected by owner; never auto-promote the first signup. Migration: nova102_scheduled_booking_reminders.
+
+## Nova 10.3 — public tariffs
+Database rates updated: regular 2.50, deep 4.00, renovation 5.50, office 2.50 GEL/m². Windows and existing area-based upholstery unchanged. Public rate list reads the same catalog as booking estimates. Airbnb from 80 GEL/visit and sofa from 90 GEL/item are separate WhatsApp quote requests, not area-based bookings. Existing orders are unchanged. Verify Netlify deployment separately.

@@ -3,5 +3,5 @@ const files=['index.html','app.js','booking.mjs','management.mjs','features.mjs'
 await rm('dist',{recursive:true,force:true});
 await mkdir('dist',{recursive:true});
 for(const file of files)await copyFile(file,'dist/'+file);
-await writeFile('dist/version.json',JSON.stringify({app:'Nova Cleaning',version:'10.2',hosting:'static',release:'netlify-ready-5'})+'\n');
+await writeFile('dist/version.json',JSON.stringify({app:'Nova Cleaning',version:'10.3',hosting:'static',release:'netlify-ready-6'})+'\n');
 console.log('Static Pages build:',files.length+1,'files');

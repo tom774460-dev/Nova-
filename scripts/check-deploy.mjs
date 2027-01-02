@@ -12,5 +12,5 @@ assert.ok(app.includes('https://fparxeukjuhrgzzzvyrs.supabase.co'));
 assert.ok(app.includes('sb_publishable_'));
 assert.ok(!/sb_secret_|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/.test(app),'Do not bundle secret keys or JWTs');
 for(const [,path] of app.matchAll(/from ['"]\.\/([^'"]+)['"]/g))assert.ok(expected.includes(path),'Missing module '+path);
-const release=JSON.parse(await readFile('dist/version.json','utf8'));assert.equal(release.version,'10.2');
+const release=JSON.parse(await readFile('dist/version.json','utf8'));assert.equal(release.version,'10.3');
 console.log('Netlify deployment package: PASS (20 public files, existing Supabase, headers, no bundled secret keys detected)');

@@ -28,8 +28,13 @@ function quote(){
   const extra=addonTotal(selectedAddons());
   $('price').textContent=n===null?'':money(promoCode===$('promo-code').value.trim().toUpperCase()?discounted(n,promoPercent)+discounted(extra,promoPercent):n+extra);
 }
+function renderPriceList(){
+ const box=$('price-list-data');box.replaceChildren();
+ if(!catalogReady||!services.length){box.textContent=t('Тарифы временно недоступны');return}
+ for(const s of services){const row=el('div');row.className='nova-price-row';row.append(el('span',serviceName(s)),el('strong',money(Number(s.rate))+' / '+t('м²')));box.append(row)}
+}
 async function catalog(){
-  const version=++catalogVersion;catalogReady=false;controls();
+  const version=++catalogVersion;catalogReady=false;controls();$('price-list-data').textContent=t('Загрузка…');
   try{
     const {data,error}=await db.from('services').select('id,name_ru,name_en,name_ka,rate').eq('active',true).order('name_ru');
     if(version!==catalogVersion)return;
@@ -44,7 +49,7 @@ async function catalog(){
     if(version!==catalogVersion)return;
     services=[];$('service').replaceChildren(new Option(t("Каталог недоступен"),''));
     $('catalog-status').textContent=t("Не удалось загрузить услуги. Попробуйте обновить каталог.");
-  }finally{if(version===catalogVersion){quote();controls()}}
+  }finally{if(version===catalogVersion){renderPriceList();quote();controls()}}
 }
 const statusNames={pending:t("Ожидает подтверждения"),confirmed:t("Подтверждён"),in_progress:t("В работе"),completed:t("Завершён"),cancelled:t("Отменён")};
 const cityNames={Tbilisi:t("Тбилиси"),Batumi:t("Батуми")};

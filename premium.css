@@ -19,3 +19,5 @@ html.nova-dark{color-scheme:dark;--ink:#f4efe4;--forest:#d5b47d;--paper:#101c19;
 #contacts{border-top:3px solid var(--gold)}.contact-email{overflow-wrap:anywhere;font-weight:650}#contacts p{margin:8px 0}
 
 #guest-inquiry,#service-guides{border-top:3px solid #bd9861}#guest-inquiry a,#service-guides a{overflow-wrap:anywhere}#support-data textarea{min-height:80px}#batch-result{overflow-wrap:anywhere}
+
+#auth-status{padding:10px;border-left:3px solid #bd9861;overflow-wrap:anywhere;font-weight:600}#auth a{overflow-wrap:anywhere}

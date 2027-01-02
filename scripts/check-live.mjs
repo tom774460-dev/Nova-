@@ -7,7 +7,7 @@ assert.equal(home.headers.get('x-content-type-options'),'nosniff');
 assert.equal(home.headers.get('x-frame-options'),'DENY');
 assert.ok(home.headers.get('content-security-policy')?.includes("frame-ancestors 'none'"));
 assert.ok(home.headers.get('strict-transport-security'));
-const version=await (await get('/version.json')).json();assert.equal(version.release,'netlify-ready-9');
+const version=await (await get('/version.json')).json();assert.equal(version.release,'netlify-ready-10');
 for(const path of ['/app.js','/sw.js','/premium.css','/manifest.json','/regular-cleaning.html','/deep-cleaning.html','/post-renovation.html','/office-cleaning.html'])await get(path);
 console.log('Public HTTPS, release and headers: PASS');
 console.log('Auth email, real sign-in, MFA and orders still need manual acceptance tests.');

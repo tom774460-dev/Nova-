@@ -6,6 +6,7 @@ import {seriesDates,csvCell,validPhoto} from './premium.mjs';
 import {t,locale,lang,serviceName,translatePage} from './i18n.mjs';
 import {discounted,validPromo,monthBounds} from './features.mjs';
 import {georgiaDay,dispatchGroups,routeLinks,dispatchAlert} from './dispatch.mjs';
+import {AUTH_REDIRECT,authNotice,callbackError} from './auth-help.mjs';
 import {inquiryLink,calendarLink,receiptPDF} from './commercial.mjs';
 import {packages,cityPricing,baseQuote,roomEstimate,targetPrice,selectedPackage} from './marketplace.mjs';
 import {estimate,bookingPayload,reminderICS} from './booking.mjs';
@@ -18,7 +19,7 @@ const fail=e=>msg(t(e?.message||String(e)));
 const fields=()=>Object.fromEntries(['service','city','area','address','date','notes','payment'].map(id=>[id,$(id).value]));
 const money=n=>new Intl.NumberFormat(locale,{style:'currency',currency:'GEL'}).format(n);
 function controls(){
-  $('login').disabled=$('signup').disabled=$('forgot').disabled=!authReady||authBusy||!navigator.onLine;
+  $('login').disabled=$('signup').disabled=$('forgot').disabled=$('resend').disabled=!db||!authReady||authBusy||!navigator.onLine||accessPending;
   $('reset-submit').disabled=authBusy||!navigator.onLine;
   $('logout').disabled=authBusy||bookingBusy||mutationBusy||extraBusy;
   $('booking-access-note').hidden=$('booking-auth-link').hidden=!!user;
@@ -242,30 +243,40 @@ function renderSession(next){
   }
   $('password').value='';quote();controls();syncMobileNav();
 }
+function authMessage(message){$('auth-status').textContent=t(message)}
 async function authAction(kind){
-  if(!db||authBusy)return;
-  if(kind!=='logout'&&(!$('email').reportValidity()||(kind!=='forgot'&&!$('password').reportValidity())))return;
+  if(!db||!authReady||authBusy||accessPending)return;
   const email=$('email').value.trim(),password=$('password').value;
-  authBusy=true;controls();
+  if(kind!=='logout'){
+    $('email').value=email;
+    if(!$('email').reportValidity()){authMessage('Проверьте адрес электронной почты.');return}
+    if(['signup','login'].includes(kind)&&!$('password').reportValidity()){authMessage('Введите пароль.');return}
+    if(kind==='signup'&&password.length<8){authMessage('Минимум 8 символов');return}
+    if(!navigator.onLine){authMessage('Не удалось соединиться с сервером. Проверьте интернет и повторите.');return}
+  }
+  authBusy=true;controls();authMessage('Выполняется запрос…');
   try{
     if(kind==='logout'){
       const {error}=await db.auth.signOut();if(error)throw error;
-      recovery=false;session(null);msg(t("Вы вышли из аккаунта"));
+      recovery=false;session(null);authMessage('Вы вышли из аккаунта');msg(t("Вы вышли из аккаунта"));
     }else if(kind==='forgot'){
-      const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});
-      if(error)throw error;msg(t("Если аккаунт существует, проверьте почту для восстановления пароля."));
+      const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:AUTH_REDIRECT});
+      if(error)throw error;authMessage('Если аккаунт существует, проверьте почту для восстановления пароля.');
+    }else if(kind==='resend'){
+      const {error}=await db.auth.resend({type:'signup',email,options:{emailRedirectTo:AUTH_REDIRECT}});
+      if(error)throw error;authMessage('Если подтверждение ещё требуется, проверьте почту и папку «Спам».');
     }else if(kind==='signup'){
-      if(password.length<8)throw Error(t("Минимум 8 символов"));
-      const {data,error}=await db.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}});
+      const {data,error}=await db.auth.signUp({email,password,options:{emailRedirectTo:AUTH_REDIRECT}});
       if(error)throw error;
-      session(data.session?.user||null);
-      msg(data.session?t("Регистрация выполнена"):t("Проверьте почту для подтверждения регистрации"));
+      if(data.session?.user){session(data.session.user);authMessage('Регистрация выполнена')}
+      else {authMessage('Если аккаунт новый, подтвердите почту. Если уже зарегистрированы, войдите или восстановите пароль.');$('password').value='';}
     }else{
       const {data,error}=await db.auth.signInWithPassword({email,password});
       if(error)throw error;
-      session(data.user);msg(t("Вход выполнен"));
+      if(!data.session?.user&&!data.user)throw Error('No auth session');
+      session(data.session?.user||data.user);authMessage('Вход выполнен');
     }
-  }catch(e){fail(e)}finally{authBusy=false;controls()}
+  }catch(e){const notice=authNotice(e);authMessage(notice);if(kind==='logout')msg(t(notice))}finally{authBusy=false;controls()}
 }
 $('area').oninput=quote;$('service').onchange=quote;$('city').onchange=quote;$('date').onchange=quote;
 $('room-apply').onclick=()=>{const n=roomEstimate(Number($('room-count').value),Number($('bath-count').value));if(n===null){msg(t('Проверьте число комнат и санузлов'));return}$('area').value=n;quote()};
@@ -275,6 +286,7 @@ $('signup').onclick=()=>void authAction('signup');
 $('logout').onclick=()=>void authAction('logout');
 $('refresh').onclick=()=>void orders();
 $('forgot').onclick=()=>void authAction('forgot');
+$('resend').onclick=()=>void authAction('resend');$('auth-reload').onclick=()=>location.reload();
 $('reset-cancel').onclick=()=>void authAction('logout');
 $('reset-form').onsubmit=async e=>{
   e.preventDefault();if(!recovery||!user||authBusy)return;
@@ -326,7 +338,7 @@ $('booking').onsubmit=async e=>{
 window.addEventListener('offline',()=>{msg(t("Нет интернета. Отправка заявок недоступна."));controls()});
 window.addEventListener('online',()=>{controls();if(db){msg(t("Соединение восстановлено"));void catalog();if(user&&!recovery&&!privateLocked){void orders();void refreshExtras();void loadMarket();void loadGrowth();void loadBusiness();if(roleOf(user)==='admin')void adminCatalog()}}else location.reload()});
 async function init(){
-  controls();
+  controls();const redirectError=callbackError(location.href);const connectionTimer=setTimeout(()=>{if(!authReady){authMessage('Не удалось соединиться с сервером. Проверьте интернет и повторите.');$('auth-reload').hidden=false}},12000);
   try{
     const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm');
     db=createClient('https://fparxeukjuhrgzzzvyrs.supabase.co','sb_publishable_ZQvfb71i0n80sEwEwJ7ikw_jZQTl-Vw');
@@ -334,10 +346,10 @@ async function init(){
       if(event==='PASSWORD_RECOVERY'){recovery=true;++ordersVersion;++serviceVersion;$('orders').replaceChildren();$('admin-services').replaceChildren();session(current?.user);msg(t("Установите новый пароль."));return;}
       if(event==='SIGNED_OUT')recovery=false;
       session(current?.user);
-      if(event==='INITIAL_SESSION'&&!recovery)msg(navigator.onLine?'':t("Нет интернета. Для отправки заявки подключитесь к сети."));
+      if(event==='INITIAL_SESSION'){clearTimeout(connectionTimer);$('auth-reload').hidden=true;if(!recovery){authMessage(redirectError?authNotice(redirectError):navigator.onLine?'Готово к входу или регистрации.':'Не удалось соединиться с сервером. Проверьте интернет и повторите.');msg(navigator.onLine?'':t("Нет интернета. Для отправки заявки подключитесь к сети."));}}
     },0)});
     await catalog();void loadPublicRatings();
-  }catch(e){msg(t("Не удалось подключить приложение. Проверьте интернет и обновите страницу."))}
+  }catch(e){clearTimeout(connectionTimer);authMessage('Не удалось соединиться с сервером. Проверьте интернет и повторите.');$('auth-reload').hidden=false;msg(t("Не удалось подключить приложение. Проверьте интернет и обновите страницу."))}
 }
 
 let promoCode='',promoPercent=0,extrasVersion=0,extraBusy=false;

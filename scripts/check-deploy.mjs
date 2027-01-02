@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
-const expected=['index.html','app.js','booking.mjs','management.mjs','features.mjs','premium.mjs','launch.mjs','market.mjs','growth.mjs','business.mjs','i18n.mjs','premium.css','manifest.json','icon.svg','sw.js','_headers','robots.txt','sitemap.xml','version.json'];
+const expected=['index.html','app.js','booking.mjs','management.mjs','features.mjs','premium.mjs','launch.mjs','market.mjs','growth.mjs','business.mjs','dispatch.mjs','i18n.mjs','premium.css','manifest.json','icon.svg','sw.js','_headers','robots.txt','sitemap.xml','version.json'];
 assert.deepEqual((await readdir('dist')).sort(),expected.sort());
 const config=await readFile('netlify.toml','utf8');
 assert.match(config,/command = "node scripts\/build\.mjs"/);
@@ -12,5 +12,5 @@ assert.ok(app.includes('https://fparxeukjuhrgzzzvyrs.supabase.co'));
 assert.ok(app.includes('sb_publishable_'));
 assert.ok(!/sb_secret_|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/.test(app),'Do not bundle secret keys or JWTs');
 for(const [,path] of app.matchAll(/from ['"]\.\/([^'"]+)['"]/g))assert.ok(expected.includes(path),'Missing module '+path);
-const release=JSON.parse(await readFile('dist/version.json','utf8'));assert.equal(release.version,'10.0');
-console.log('Netlify deployment package: PASS (19 public files, existing Supabase, headers, no bundled secret keys detected)');
+const release=JSON.parse(await readFile('dist/version.json','utf8'));assert.equal(release.version,'10.1');
+console.log('Netlify deployment package: PASS (20 public files, existing Supabase, headers, no bundled secret keys detected)');

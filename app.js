@@ -5,6 +5,7 @@ import {sameDates,withinHorizon} from './launch.mjs';
 import {seriesDates,csvCell,validPhoto} from './premium.mjs';
 import {t,locale,lang,serviceName,translatePage} from './i18n.mjs';
 import {discounted,validPromo,monthBounds} from './features.mjs';
+import {georgiaDay,dispatchGroups,routeLinks,dispatchAlert} from './dispatch.mjs';
 import {estimate,bookingPayload,reminderICS} from './booking.mjs';
 import {roleOf,allowedStatuses,parsePrice,passwordValid} from './management.mjs';
 const $=id=>document.getElementById(id);
@@ -204,8 +205,9 @@ function renderSession(next){
   marketSession(changed);
   growthSession(changed);
   businessSession(changed);
+  automationSession(changed);
   $('extras').hidden=!user||recovery;$('admin-extra').hidden=!user||roleOf(user)!=='admin';$('staff-extra').hidden=!user||roleOf(user)==='customer';$('language').disabled=recovery;
-  if(changed||recovery){++extrasVersion;for(const k of ['calendar','notices','ratings','income','finance','promo-list','admin-reviews'])$(k).replaceChildren();promoCode='';promoPercent=0;$('promo-code').value='';$('promo-result').textContent='';}
+  if(changed||recovery){++extrasVersion;for(const k of ['calendar','notices','ratings','income','finance','promo-list','admin-reviews'])$(k).replaceChildren();promoCode='';promoPercent=0;$('promo-code').value='';$('promo-result').textContent='';$('promo-form').reset();}
   if(user&&!recovery&&changed)void refreshExtras();
   $('quick-start').hidden=!!user||recovery;$('auth').hidden=!!user||recovery;$('account').hidden=!user||recovery;$('history').hidden=!user||recovery;
   $('recovery').hidden=!recovery;$('booking-section').hidden=recovery||!!user&&roleOf(user)!=='customer';$('admin-catalog').hidden=!user||roleOf(user)!=='admin'||recovery;
@@ -358,7 +360,7 @@ async function refreshExtras(){
     tasks.push(load('finance',db.rpc('nova_finance',{p_from:from,p_to:to}),x=>{
       if(!x){$('finance').textContent=t('Нет данных');return}
       $('finance').replaceChildren(...[['Заказов',x.orders],['Завершено',x.completed],['Стоимость завершённых заказов',money(Number(x.completed_value))],['Получено оплат',money(Number(x.received))],['Начислено клинерам',money(Number(x.accrued))]].map(([k,val])=>rowText(t(k)+': '+val)));
-    }),load('promo-list',db.from('promotions').select('code,discount_percent,active,expires_at').order('code').limit(200),data=>listInto('promo-list',data||[],x=>{const card=rowText(x.code+' · '+x.discount_percent+'% · '+(x.active?'✓':'—'));card.append(action(t('Создать / обновить'),()=>{$('promo-admin-code').value=x.code;$('promo-admin-percent').value=x.discount_percent;$('promo-admin-active').checked=!!x.active;$('promo-admin-expiry').value=x.expires_at?new Date(Date.parse(x.expires_at)+14400000-1).toISOString().slice(0,10):'';}));return card})),
+    }),load('promo-list',db.from('promotions').select('code,discount_percent,active,expires_at,target_customer').order('code').limit(200),data=>listInto('promo-list',data||[],x=>{const card=rowText(x.code+' · '+x.discount_percent+'% · '+(x.active?'✓':'—')+(x.target_customer?' · '+t('Персональная скидка')+' · '+x.target_customer:''));card.append(action(t('Создать / обновить'),()=>{$('promo-admin-code').value=x.code;$('promo-admin-percent').value=x.discount_percent;$('promo-admin-active').checked=!!x.active;$('promo-admin-target').value=x.target_customer||'';$('promo-admin-expiry').value=x.expires_at?new Date(Date.parse(x.expires_at)+14400000-1).toISOString().slice(0,10):'';}));return card})),
     load('admin-reviews',db.from('reviews').select('id,order_id,rating,comment,created_at,public_consent').order('created_at',{ascending:false}).limit(100),data=>listInto('admin-reviews',data||[],renderModeration)));
   }
   await Promise.all(tasks);
@@ -369,8 +371,10 @@ $('promo-form').onsubmit=e=>{e.preventDefault();if(roleOf(user)!=='admin')return
   const code=$('promo-admin-code').value.trim().toUpperCase(),percent=Number($('promo-admin-percent').value),day=$('promo-admin-expiry').value;
   if(!validPromo(code)||!Number.isInteger(percent)||percent<1||percent>100)throw Error(t('Проверьте код и процент скидки'));
   const expires=day?new Date(Date.parse(day+'T00:00:00+04:00')+86400000).toISOString():null;
-  const existing=await db.from('promotions').select('code').eq('code',code).maybeSingle();if(existing.error)throw existing.error;
-  const patch={discount_percent:percent,active:$('promo-admin-active').checked,expires_at:expires};
+  const target=$('promo-admin-target').value.trim().toLowerCase()||null;if(target&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(target))throw Error(t('Проверьте ID клиента'));
+  const existing=await db.from('promotions').select('code,target_customer').eq('code',code).maybeSingle();if(existing.error)throw existing.error;
+  if(existing.data?.target_customer&&!target&&!confirm(t('Сделать персональный промокод общедоступным')+'?'))return;
+  const patch={discount_percent:percent,active:$('promo-admin-active').checked,expires_at:expires,target_customer:target};
   const {error}=existing.data?await db.from('promotions').update(patch).eq('code',code):await db.from('promotions').insert({code,...patch});
   if(error)throw error;msg(t('Промокод сохранён'));void refreshExtras();
 })};
@@ -609,6 +613,33 @@ function addOrderCosts(card,o){
  }catch(e){if(active())body.textContent=t('Не удалось загрузить данные')}
  };
 }
+let automationVersion=0,offerVersion=0,dispatchVersion=0;
+function automationSession(changed){
+ const role=roleOf(user),enabled=!!user&&!recovery&&!privateLocked&&!accessPending;
+ $('personal-offers').hidden=!(enabled&&role==='customer');$('dispatch-section').hidden=!(enabled&&['admin','cleaner'].includes(role));
+ if(changed||!enabled){++automationVersion;++offerVersion;++dispatchVersion;for(const k of ['offer-data','dispatch-data','dispatch-routes'])$(k).replaceChildren();$('dispatch-date').value=georgiaDay();}
+ if(enabled&&changed){if(role==='customer')void loadOffers();else if(['admin','cleaner'].includes(role))void loadDispatch()}
+}
+async function loadOffers(){
+ if(!user||roleOf(user)!=='customer'||recovery||privateLocked||accessPending)return;
+ const id=user.id,v=++offerVersion,a=automationVersion,current=()=>user?.id===id&&v===offerVersion&&a===automationVersion&&!privateLocked&&!accessPending&&!recovery;
+ $('offer-data').textContent=t('Загрузка…');
+ try{const {data,error}=await db.rpc('nova_personal_offers');if(!current())return;if(error)throw error;
+ listInto('offer-data',Array.isArray(data)?data:[],x=>{const card=rowText(x.code+' · '+x.discount_percent+'%'+(x.expires_at?' · '+new Date(x.expires_at).toLocaleString(locale,{timeZone:'Asia/Tbilisi'}):''));card.append(action(t('Применить предложение'),()=>{if(!current())return;$('booking-options').open=true;$('promo-code').value=x.code;$('promo-code').oninput();void $('promo-check').onclick();$('booking-section').scrollIntoView({behavior:'smooth'})}));return card});
+ }catch(e){if(current())$('offer-data').textContent=t('Не удалось загрузить данные')}
+}
+async function loadDispatch(){
+ if(!user||!['admin','cleaner'].includes(roleOf(user))||recovery||privateLocked||accessPending)return;
+ const id=user.id,role=roleOf(user),day=$('dispatch-date').value,v=++dispatchVersion,a=automationVersion,current=()=>user?.id===id&&roleOf(user)===role&&v===dispatchVersion&&a===automationVersion&&!privateLocked&&!accessPending&&!recovery;
+ $('dispatch-data').textContent=t('Загрузка…');$('dispatch-routes').replaceChildren();if(!/^\d{4}-\d{2}-\d{2}$/.test(day)){$('dispatch-data').textContent=t('Выберите дату');return}
+ try{const {data,error}=await db.rpc('nova_dispatch_day',{p_day:day});if(!current())return;if(error)throw error;const all=Array.isArray(data)?data:[],rows=all.slice(0,200);
+ listInto('dispatch-data',rows,x=>{const card=rowText(new Date(x.scheduled_at).toLocaleString(locale,{timeZone:'Asia/Tbilisi'})+' · '+(cityNames[x.city]||x.city)+' · '+(statusNames[x.status]||x.status));const alert=dispatchAlert(x);card.append(el('p',x.address));if(role==='admin'&&x.cleaner_id)card.append(el('small',x.cleaner_id));if(alert)card.append(el('strong',t({overdue:'Время начала прошло',unassigned:'Требуется назначение клинера',soon:'Начало в ближайшие 2 часа'}[alert])));return card});
+ if(all.length>200)$('dispatch-data').prepend(el('p',t('Показаны первые 200 заказов')));
+ for(const group of dispatchGroups(rows)){const links=routeLinks(group);if(!links.length)continue;const card=el('article');card.append(el('h3',(cityNames[group[0].city]||group[0].city)+' · '+group.length+' '+t('визитов')),el('small',role==='admin'?group[0].cleaner_id:''));for(const x of links){const link=el('a',t('Открыть маршрут')+' '+x.first+'–'+x.last);link.href=x.url;link.target='_blank';link.rel='noopener noreferrer';const p=el('p');p.append(link);card.append(p)}$('dispatch-routes').append(card)}
+ }catch(e){if(current())$('dispatch-data').textContent=t('Не удалось загрузить данные')}
+}
+$('offer-refresh').onclick=()=>void loadOffers();$('dispatch-refresh').onclick=()=>void loadDispatch();$('dispatch-date').onchange=()=>void loadDispatch();
+$('dispatch-date').min=georgiaDay(Date.now()-30*86400000);$('dispatch-date').max=georgiaDay(Date.now()+90*86400000);
 translatePage();
 
 void init();

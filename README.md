@@ -73,3 +73,6 @@ See [NETLIFY.md](NETLIFY.md). Import existing repository on Free; no Supabase mi
 
 ## Nova 10.0 (first free business release)
 Verified anonymous star ratings only, opt-in and admin moderation, withdrawal available. No customer text/identity is public. Completed-order cost entries for supplies, transport and other costs are separate from monthly cash expense entries; do not double-count. Existing database retained. Migration: nova10_verified_ratings_and_order_costs. Canonical Netlify URL and sitemap added. No card payments, live GPS or automated messaging APIs activated. Real signup and deployment acceptance remain necessary.
+
+## Nova 10.1
+Private account-specific promo codes (reusable until disabled/expired) are validated server-side at quote and booking. Blank customer ID makes a public code; changing a private code to public requires confirmation. Staff dispatch day shows pending/confirmed/in-progress orders and in-app time/assignment alerts; routes follow booked visit order, grouped by cleaner/city, not live traffic optimization. Google Maps only opens on click, no API key. No messages are sent automatically. Backup export includes all 29 business tables; still not a full database backup. Migration: nova101_personal_offers_dispatch_and_export.

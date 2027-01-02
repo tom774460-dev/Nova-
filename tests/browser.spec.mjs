@@ -113,3 +113,5 @@ test('blocked access hides private modules and offers MFA',async({page})=>{
 });
 
 test('public verified ratings empty state and SEO',async({page})=>{await page.route('https://cdn.jsdelivr.net/**',route=>route.fulfill({status:200,contentType:'text/javascript',body:stub}));await page.goto('http://127.0.0.1:8080/');await expect(page.locator('#public-rating-data')).toHaveText('Пока нет опубликованных оценок');await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href','https://nova-hnjz.netlify.app/');await expect(page.locator('#public-reviews')).toBeVisible()});
+
+test('dispatch and personal offers are private on public site',async({page})=>{await page.route('https://cdn.jsdelivr.net/**',route=>route.fulfill({status:200,contentType:'text/javascript',body:stub}));await page.goto('http://127.0.0.1:8080/');await expect(page.locator('#personal-offers')).toBeHidden();await expect(page.locator('#dispatch-section')).toBeHidden()});

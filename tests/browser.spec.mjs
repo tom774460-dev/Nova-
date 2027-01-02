@@ -12,6 +12,7 @@ for(const width of [360,390,768,1440]){
     await page.locator('#area').fill('100');
     await expect(page.locator('#price')).toContainText('150');
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+    await page.locator('#booking-options summary').click();
     await page.locator('#repeat-days').selectOption('7');
     await expect(page.locator('#repeat-count')).toBeVisible();
     await page.locator('#language').selectOption('en');
@@ -45,6 +46,7 @@ test('free assistant and additional services',async({page})=>{
   await page.locator('#assistant-choose').click();
   await expect(page.locator('#assistant-result')).toContainText('Обычная уборка');
   await page.locator('#area').fill('100');
+  await page.locator('#booking-options summary').click();
   await page.locator('#addons input[value=oven]').check();
   await expect(page.locator('#price')).toContainText('170');
   await page.locator('#marketing-source').selectOption('instagram');
@@ -80,14 +82,16 @@ for(const role of ['customer','cleaner','admin']){
  await page.locator('#address').fill('Test address');
  const date=new Date(Date.now()+3*86400000+4*3600000).toISOString().slice(0,16);
  await page.locator('#date').fill(date);
- await page.locator('#addons input[value=oven]').check();
+ await page.locator('#booking-options summary').click();
+  await page.locator('#addons input[value=oven]').check();
  await page.locator('#marketing-source').selectOption('instagram');
+ await page.locator('#photo-consent').check();
  await page.locator('#submit').click();
  await expect(page.locator('#address')).toHaveValue('');
  await expect(page.locator('#addons input[value=oven]')).not.toBeChecked();
  await expect(page.locator('#marketing-source')).toHaveValue('');
  const rows=await page.evaluate(()=>novaMock.inserts.filter(x=>x.table==='orders').flatMap(x=>x.rows));
- expect(rows).toHaveLength(1);expect(rows[0].addons).toEqual(['oven']);expect(rows[0].marketing_source).toBe('instagram');
+ expect(rows).toHaveLength(1);expect(rows[0].addons).toEqual(['oven']);expect(rows[0].marketing_source).toBe('instagram');expect(rows[0].photo_consent).toBe(true);await expect(page.locator('#photo-consent')).not.toBeChecked();
  }else await expect(page.locator('#booking-section')).toBeHidden();
  await expect(page.locator('#business-admin'))[role==='admin'?'toBeVisible':'toBeHidden']();
  await expect(page.locator('#business-staff'))[role==='customer'?'toBeHidden':'toBeVisible']();

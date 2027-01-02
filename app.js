@@ -5,7 +5,7 @@ import {sameDates,withinHorizon} from './launch.mjs';
 import {seriesDates,csvCell,validPhoto} from './premium.mjs';
 import {t,locale,lang,serviceName,translatePage} from './i18n.mjs';
 import {discounted,validPromo,monthBounds} from './features.mjs';
-import {estimate,bookingPayload} from './booking.mjs';
+import {estimate,bookingPayload,reminderICS} from './booking.mjs';
 import {roleOf,allowedStatuses,parsePrice,passwordValid} from './management.mjs';
 const $=id=>document.getElementById(id);
 let accessVersion=0,privateLocked=false,accessPending=false,catalogVersion=0;
@@ -18,6 +18,7 @@ function controls(){
   $('login').disabled=$('signup').disabled=$('forgot').disabled=!authReady||authBusy||!navigator.onLine;
   $('reset-submit').disabled=authBusy||!navigator.onLine;
   $('logout').disabled=authBusy||bookingBusy||mutationBusy||extraBusy;
+  $('booking-access-note').hidden=$('booking-auth-link').hidden=!!user;
   $('submit').disabled=!authReady||!user||recovery||privateLocked||accessPending||roleOf(user)!=='customer'||!catalogReady||!services.length||bookingBusy||authBusy||!navigator.onLine;
 }
 function quote(){
@@ -116,9 +117,10 @@ function renderOrder(o,role,cleaners,directoryOk){
       const {error}=await db.from('nova_receipts').insert({order_id:o.id});if(error)throw error;msg(t('Оплата записана'));void refreshExtras();await orders();
     })}));
   }
+  if(role==='customer'&&o.status==='confirmed'&&Date.parse(o.scheduled_at)>Date.now())card.append(action(t('Добавить напоминание в календарь'),()=>{try{saveBlob(new Blob([reminderICS(o.id,o.scheduled_at)],{type:'text/calendar;charset=utf-8'}),'nova-reminder.ics')}catch(e){fail(e)}}));
   if(role==='customer')card.append(action(t('Повторить заказ'),()=>{
     if(!services.some(s=>s.id===o.service_id)){msg(t('Выберите доступную услугу'));return}$('service').value=o.service_id;
-    $('city').value=o.city;$('area').value=o.area;$('address').value=o.address;$('notes').value=o.notes||'';$('payment').value=o.payment_method;$('date').value='';$('repeat-days').value='0';$('repeat-count-label').hidden=true;for(const x of document.querySelectorAll('#addons input'))x.checked=(o.addons||[]).includes(x.value);$('promo-code').value='';promoCode='';promoPercent=0;$('promo-result').textContent='';$('marketing-source').value='';quote();$('booking-section').scrollIntoView({behavior:'smooth'});
+    $('city').value=o.city;$('area').value=o.area;$('address').value=o.address;$('notes').value=o.notes||'';$('payment').value=o.payment_method;$('date').value='';$('repeat-days').value='0';$('repeat-count-label').hidden=true;for(const x of document.querySelectorAll('#addons input'))x.checked=(o.addons||[]).includes(x.value);$('promo-code').value='';promoCode='';promoPercent=0;$('promo-result').textContent='';$('marketing-source').value='';$('photo-consent').checked=false;$('booking-options').open=!!(o.addons?.length||o.notes);quote();$('booking-section').scrollIntoView({behavior:'smooth'});$('date').focus({preventScroll:true});
   }));
   if(role==='cleaner'&&o.cleaner_id===user?.id){const link=el('a',t('Маршрут'));link.href='https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(o.address+', '+o.city+', Georgia');link.target='_blank';link.rel='noopener noreferrer';card.append(link)}
   if(role==='customer'&&o.status==='completed')card.append(action(t('Квитанция об оплате'),()=>void extraWrite(async()=>{const {data,error}=await db.rpc('nova_customer_receipt',{p_order:o.id});if(error)throw error;if(!data){msg(t('Оплата ещё не зарегистрирована'));return}saveBlob(new Blob(['NOVA CLEANING\\nPayment confirmation (not a tax invoice)\\nOrder: '+data.order_id+'\\nAmount: '+data.amount+' GEL\\nDate: '+data.received_at+'\\nMethod: '+data.payment_method],{type:'text/plain;charset=utf-8'}),'nova-payment-'+o.id+'.txt')})));
@@ -133,7 +135,7 @@ async function orders(){
   $('refresh').disabled=true;$('prev-page').disabled=$('next-page').disabled=true;
   $('orders').textContent=t("Загрузка…");$('order-summary').textContent='';
   try{
-    let query=db.from('orders').select('id,customer_id,cleaner_id,service_id,city,address,area,scheduled_at,notes,status,final_price,payment_method,created_at,promo_code,discount_percent,quoted_price,addons,marketing_source',{count:'exact'}).order('created_at',{ascending:false}).order('id').range(page*25,page*25+24);
+    let query=db.from('orders').select('id,customer_id,cleaner_id,service_id,city,address,area,scheduled_at,notes,status,final_price,payment_method,created_at,promo_code,discount_percent,quoted_price,addons,marketing_source,photo_consent',{count:'exact'}).order('created_at',{ascending:false}).order('id').range(page*25,page*25+24);
     if(role==='cleaner')query=query.eq('cleaner_id',id);
     if(role==='customer')query=query.eq('customer_id',id);
     if($('filter-status').value)query=query.eq('status',$('filter-status').value);
@@ -191,7 +193,7 @@ function session(next){
  let allowed=false;try{const {data,error}=await db.rpc('nova_access_state');allowed=!error&&data===true}catch{}
  if(v!==accessVersion||recovery)return;
  accessPending=false;
- if(!allowed){renderSession(null);privateLocked=true;user=next;$('auth').hidden=true;$('account').hidden=false;$('booking-section').hidden=true;$('assistant-section').hidden=true;$('mfa-section').hidden=false;$('role').textContent=t('Подтвердите доступ к аккаунту');$('access-retry').hidden=false;msg(t('Подтвердите 2FA или электронную почту. Если доступ не восстановлен, войдите заново.'));void refreshMFA();controls();return}
+ if(!allowed){renderSession(null);privateLocked=true;user=next;$('quick-start').hidden=true;$('auth').hidden=true;$('account').hidden=false;$('booking-section').hidden=true;$('assistant-section').hidden=true;$('mfa-section').hidden=false;$('role').textContent=t('Подтвердите доступ к аккаунту');$('access-retry').hidden=false;msg(t('Подтвердите 2FA или электронную почту. Если доступ не восстановлен, войдите заново.'));void refreshMFA();controls();return}
  const unlock=privateLocked;privateLocked=false;$('access-retry').hidden=true;if(unlock)user=null;renderSession(next);if(unlock||!catalogReady)void catalog();
  })();
 }
@@ -205,11 +207,11 @@ function renderSession(next){
   $('extras').hidden=!user||recovery;$('admin-extra').hidden=!user||roleOf(user)!=='admin';$('staff-extra').hidden=!user||roleOf(user)==='customer';$('language').disabled=recovery;
   if(changed||recovery){++extrasVersion;for(const k of ['calendar','notices','ratings','income','finance','promo-list','admin-reviews'])$(k).replaceChildren();promoCode='';promoPercent=0;$('promo-code').value='';$('promo-result').textContent='';}
   if(user&&!recovery&&changed)void refreshExtras();
-  $('auth').hidden=!!user||recovery;$('account').hidden=!user||recovery;$('history').hidden=!user||recovery;
+  $('quick-start').hidden=!!user||recovery;$('auth').hidden=!!user||recovery;$('account').hidden=!user||recovery;$('history').hidden=!user||recovery;
   $('recovery').hidden=!recovery;$('booking-section').hidden=recovery||!!user&&roleOf(user)!=='customer';$('admin-catalog').hidden=!user||roleOf(user)!=='admin'||recovery;
   if(changed||recovery){
     ++ordersVersion;++serviceVersion;page=0;$('orders').replaceChildren();$('admin-services').replaceChildren();
-    $('address').value='';$('notes').value='';
+    $('address').value='';$('notes').value='';$('photo-consent').checked=false;$('booking-options').open=false;
   }
   if(user&&!recovery){
     $('orders-title').textContent=roleOf(user)==='admin'?t("Управление заказами"):roleOf(user)==='cleaner'?t("Мои задания"):t("Мои заказы");
@@ -282,10 +284,11 @@ $('booking').onsubmit=async e=>{
     if(days&&!confirm(t('Создать серию заказов?')+' '+dates.length))return;
     const addons=selectedAddons();
     const marketing_source=marketingSource($('marketing-source').value);
-    const signature=await bookingFingerprint({customer,payload,code,dates,addons,marketing_source});
+    const photo_consent=$('photo-consent').checked;
+    const signature=await bookingFingerprint({customer,payload,code,dates,addons,marketing_source,photo_consent});
     if(user?.id!==customer||privateLocked||accessPending||recovery)throw Error(t('Нет доступа'));
     const series_id=retryId(customer,signature);
-    const rows=dates.map(scheduled_at=>({...payload,promo_code:code,scheduled_at,series_id,addons,marketing_source}));
+    const rows=dates.map(scheduled_at=>({...payload,promo_code:code,scheduled_at,series_id,addons,marketing_source,photo_consent}));
     let failure;
     try{const result=await db.from('orders').insert(rows);if(result.error)failure=result.error}catch(e){failure=e}
     if(failure){
@@ -293,7 +296,7 @@ $('booking').onsubmit=async e=>{
       if(result.error||!sameDates(dates,(result.data||[]).map(x=>x.scheduled_at)))throw failure;
     }
     clearRetry(customer,signature);
-    if(user?.id===customer){$('address').value='';$('date').value='';$('notes').value='';$('promo-code').value='';promoCode='';promoPercent=0;for(const x of document.querySelectorAll('#addons input'))x.checked=false;$('repeat-days').value='0';$('repeat-count-label').hidden=true;$('marketing-source').value='';quote();$('promo-result').textContent='';msg(t("Заявка сохранена"));await orders();void refreshExtras()}
+    if(user?.id===customer){$('address').value='';$('date').value='';$('notes').value='';$('promo-code').value='';promoCode='';promoPercent=0;for(const x of document.querySelectorAll('#addons input'))x.checked=false;$('repeat-days').value='0';$('repeat-count-label').hidden=true;$('marketing-source').value='';$('photo-consent').checked=false;$('booking-options').open=false;quote();$('promo-result').textContent='';msg(t("Заявка сохранена"));await orders();void refreshExtras()}
   }catch(e){fail(e)}finally{bookingBusy=false;controls()}
 };
 window.addEventListener('offline',()=>{msg(t("Нет интернета. Отправка заявок недоступна."));controls()});
@@ -435,7 +438,8 @@ function addQualityPanel(card,o,role){
             photos.append(action(t('Скачать фото')+' · '+file.name,async()=>{try{const {data,error}=await db.storage.from('nova-photos').download(path);if(error)throw error;if(user?.id!==id||recovery)return;saveBlob(data,phase+'-'+file.name)}catch(e){fail(e)}}));
             if(editable)photos.append(action(t('Удалить фото')+' · '+file.name,()=>{if(confirm(t('Подтвердите удаление фото')))void extraWrite(async()=>{const {error}=await db.storage.from('nova-photos').remove([path]);if(error)throw error;await loadPhotos()})}));
           }
-          if(editable){const file=el('input');file.type='file';file.accept='image/jpeg,image/png,image/webp';photos.append(el('p',t('Только JPEG, PNG, WebP до 2 МБ. Не снимайте людей и документы.')),file,action(t('Загрузить фото'),()=>void extraWrite(async()=>{const f=file.files[0];if(!validPhoto(f))throw Error(t('Только JPEG, PNG, WebP до 2 МБ. Не снимайте людей и документы.'));const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[f.type];const {error}=await db.storage.from('nova-photos').upload(folder+'/photo.'+ext,f,{contentType:f.type,upsert:false});if(error)throw error;msg(t('Фото сохранено'));await loadPhotos()})))}
+          if(editable&&!o.photo_consent)photos.append(el('p',t('Клиент не дал согласие на фотоотчёт.')));
+           if(editable&&o.photo_consent){const file=el('input');file.type='file';file.accept='image/jpeg,image/png,image/webp';photos.append(el('p',t('Только JPEG, PNG, WebP до 2 МБ. Не снимайте людей и документы.')),file,action(t('Загрузить фото'),()=>void extraWrite(async()=>{const f=file.files[0];if(!validPhoto(f))throw Error(t('Только JPEG, PNG, WebP до 2 МБ. Не снимайте людей и документы.'));const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[f.type];const {error}=await db.storage.from('nova-photos').upload(folder+'/photo.'+ext,f,{contentType:f.type,upsert:false});if(error)throw error;msg(t('Фото сохранено'));await loadPhotos()})))}
         }}
       await loadPhotos();
     }catch(e){if(user?.id===id&&!recovery)body.append(el('p',t('Не удалось загрузить')+': '+e.message))}
@@ -515,7 +519,7 @@ $('access-retry').onclick=()=>{if(user)session(user)};
 let growthVersion=0, pendingMfa=false;
 function growthSession(changed){
  const role=roleOf(user);$('growth-section').hidden=!user||recovery||!['admin','customer'].includes(role);$('growth-admin').hidden=role!=='admin';
- if(changed||recovery||!user){++growthVersion;for(const key of ['plan-data','stock-data','forecast-data','review-summary','review-topics','source-data'])$(key).replaceChildren();$('plan-form').reset();$('backup-password').value='';$('backup-confirm').value='';$('marketing-source').value='';$('assistant-text').value='';pendingMfa=false;$('mfa-cancel').hidden=true}
+ if(changed||recovery||!user){++growthVersion;for(const key of ['plan-data','stock-data','forecast-data','review-summary','review-topics','source-data','funnel-data'])$(key).replaceChildren();$('plan-form').reset();$('backup-password').value='';$('backup-confirm').value='';$('marketing-source').value='';$('assistant-text').value='';pendingMfa=false;$('mfa-cancel').hidden=true}
  if(user&&!recovery&&changed&&['admin','customer'].includes(role))void loadGrowth();
 }
 async function loadGrowth(){
@@ -527,7 +531,8 @@ async function loadGrowth(){
  return card
  }))];
  if(role==='admin'){
- tasks.push(load('stock-data',db.from('nova_stock_moves').select('item_id,delta,balance,reason,created_at').order('created_at',{ascending:false}).limit(100),rows=>listInto('stock-data',rows||[],x=>rowText(x.item_id+' · '+x.delta+' · '+t('Остаток')+': '+x.balance+' · '+x.reason+' · '+new Date(x.created_at).toLocaleString(locale)))),
+ tasks.push(load('funnel-data',db.rpc('nova_customer_funnel'),rows=>{const x=rows?.[0];if(!x){$('funnel-data').textContent=t('Нет данных');return}const values=[['Всего заявок',x.total],['Подтверждены или выполнены',x.confirmed],['Выполнены',x.completed],['Отменены',x.cancelled],['Уникальные клиенты',x.customers],['Клиенты с двумя выполненными уборками и более',x.repeat_customers]];$('funnel-data').replaceChildren(...values.map(([label,n])=>rowText(t(label)+': '+n)))}));
+  tasks.push(load('stock-data',db.from('nova_stock_moves').select('item_id,delta,balance,reason,created_at').order('created_at',{ascending:false}).limit(100),rows=>listInto('stock-data',rows||[],x=>rowText(x.item_id+' · '+x.delta+' · '+t('Остаток')+': '+x.balance+' · '+x.reason+' · '+new Date(x.created_at).toLocaleString(locale)))),
  load('forecast-data',db.rpc('nova_weekly_demand'),rows=>{const x=forecast(rows||[]);$('forecast-data').replaceChildren(rowText(t('Прогноз на следующую неделю')+': '+(x===null?t('Недостаточно истории для прогноза'):x)),el('p',t('Среднее за последние 4 завершённые недели')),...(rows||[]).map(row=>rowText(row.week+' · '+row.orders_count)))}),
  load('review-summary',db.rpc('nova_review_summary'),x=>{if(!x)return;$('review-summary').replaceChildren(rowText(t('Средняя оценка')+': '+(x.average??'—')),rowText(t('Низкие оценки')+': '+x.low),rowText(t('Высокие оценки')+': '+x.high))}),
  load('source-data',db.rpc('nova_marketing_summary'),rows=>listInto('source-data',rows||[],x=>rowText(x.source+' · '+x.orders_count+' / '+x.completed_count+' · '+money(Number(x.received))))));

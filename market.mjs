@@ -1,3 +1,3 @@
 export function addonTotal(keys){const rates={fridge:15,oven:20,windows:25};if(!Array.isArray(keys)||new Set(keys).size!==keys.length||keys.some(k=>!Object.prototype.hasOwnProperty.call(rates,k)))throw Error("Invalid add-ons");return keys.reduce((n,k)=>n+rates[k],0)}
 export function recommendService(reason){return {regular:'regular',dirty:'deep',renovation:'renovation',office:'office'}[reason]||'regular'}
-export function georgiaISO(value){if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value))throw Error("Invalid date");const d=new Date(value+':00+04:00');if(!Number.isFinite(d.getTime()))throw Error("Invalid date");return d.toISOString()}
+export function georgiaISO(value){if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value))throw Error("Invalid date");const d=new Date(value+':00+04:00');if(!Number.isFinite(d.getTime())||new Date(d.getTime()+14400000).toISOString().slice(0,16)!==value)throw Error("Invalid date");return d.toISOString()}

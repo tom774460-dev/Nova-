@@ -4,3 +4,5 @@
 #growth-section{grid-column:1/-1}#growth-section h2{margin-top:18px}#plan-data,#stock-data,#forecast-data,#review-summary,#source-data{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px}#plan-data article,#forecast-data article,#review-summary article{background:#f9f7ef}
 
 #business-section{grid-column:1/-1;border-top:4px solid #bd9861}#business-section h2{margin-top:24px}#manager-data,#margin-data,#worklog-data,#pay-data,#hr-data,#doc-data{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}#business-section article{overflow-wrap:anywhere;background:#f9f7ef}#business-section textarea{min-height:90px}#doc-data p{white-space:pre-wrap}
+
+#message{overflow-wrap:anywhere}article,textarea,input,select{max-width:100%;box-sizing:border-box}#mfa-secret{user-select:all}#business-section article,#market-section article,#growth-section article{min-width:0;overflow-wrap:anywhere}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #bd9861;outline-offset:2px}

@@ -6,6 +6,7 @@ import {seriesDates,csvCell,validPhoto} from './premium.mjs';
 import {t,locale,lang,serviceName,translatePage} from './i18n.mjs';
 import {discounted,validPromo,monthBounds} from './features.mjs';
 import {georgiaDay,dispatchGroups,routeLinks,dispatchAlert} from './dispatch.mjs';
+import {inquiryLink,calendarLink,receiptPDF} from './commercial.mjs';
 import {packages,cityPricing,baseQuote,roomEstimate,targetPrice,selectedPackage} from './marketplace.mjs';
 import {estimate,bookingPayload,reminderICS} from './booking.mjs';
 import {roleOf,allowedStatuses,parsePrice,passwordValid} from './management.mjs';
@@ -31,6 +32,7 @@ function quote(){
   $('same-day-note').hidden=!$('date').value||$('date').value.slice(0,10)!==georgiaDay();
   const extra=addonTotal(selectedAddons());
   $('price').textContent=n===null?'':money(promoCode===$('promo-code').value.trim().toUpperCase()?discounted(n,promoPercent)+discounted(extra,promoPercent):n+extra);
+  $('guest-link').href=n===null||!catalogReady?'https://wa.me/995599531397':inquiryLink({service:serviceName(s),city:cityNames[$('city').value]||$('city').value,area:$('area').value,amount:(n+extra).toFixed(2),extras:selectedAddons().map(k=>t({fridge:'Холодильник',oven:'Духовка',windows:'Дополнительная мойка окон'}[k]||k)),label:t('Предварительная заявка на уборку'),estimateLabel:t('Ориентировочная стоимость'),extrasLabel:t('Дополнительные услуги')});
 }
 function renderPriceList(){
  const box=$('price-list-data');box.replaceChildren();
@@ -131,12 +133,13 @@ function renderOrder(o,role,cleaners,directoryOk){
     })}));
   }
   if(role==='customer'&&o.status==='confirmed'&&Date.parse(o.scheduled_at)>Date.now())card.append(action(t('Добавить напоминание в календарь'),()=>{try{saveBlob(new Blob([reminderICS(o.id,o.scheduled_at)],{type:'text/calendar;charset=utf-8'}),'nova-reminder.ics')}catch(e){fail(e)}}));
+  if(['confirmed','pending'].includes(o.status)&&Date.parse(o.scheduled_at)>Date.now()){const url=calendarLink(o.scheduled_at);if(url){const link=el('a',t('Добавить в Google Calendar'));link.href=url;link.target='_blank';link.rel='noopener noreferrer';card.append(link)}}
   if(role==='customer')card.append(action(t('Повторить заказ'),()=>{
     if(!services.some(s=>s.id===o.service_id)){msg(t('Выберите доступную услугу'));return}$('service').value=o.service_id;
     $('city').value=o.city;$('area').value=o.area;$('address').value=o.address;$('notes').value=o.notes||'';$('payment').value=o.payment_method;$('date').value='';$('repeat-days').value='0';$('repeat-count-label').hidden=true;for(const x of document.querySelectorAll('#addons input'))x.checked=(o.addons||[]).includes(x.value);$('promo-code').value='';promoCode='';promoPercent=0;$('promo-result').textContent='';$('marketing-source').value='';$('photo-consent').checked=false;$('booking-options').open=!!(o.addons?.length||o.notes);quote();$('booking-section').scrollIntoView({behavior:'smooth'});$('date').focus({preventScroll:true});
   }));
   if(role==='cleaner'&&o.cleaner_id===user?.id){const link=el('a',t('Маршрут'));link.href='https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(o.address+', '+o.city+', Georgia');link.target='_blank';link.rel='noopener noreferrer';card.append(link)}
-  if(role==='customer'&&o.status==='completed')card.append(action(t('Квитанция об оплате'),()=>void extraWrite(async()=>{const {data,error}=await db.rpc('nova_customer_receipt',{p_order:o.id});if(error)throw error;if(!data){msg(t('Оплата ещё не зарегистрирована'));return}saveBlob(new Blob(['NOVA CLEANING\\nPayment confirmation (not a tax invoice)\\nOrder: '+data.order_id+'\\nAmount: '+data.amount+' GEL\\nDate: '+data.received_at+'\\nMethod: '+data.payment_method],{type:'text/plain;charset=utf-8'}),'nova-payment-'+o.id+'.txt')})));
+  if(role==='customer'&&o.status==='completed')card.append(action(t('Квитанция PDF'),()=>void extraWrite(async()=>{const owner=user?.id,v=ordersVersion;const {data,error}=await db.rpc('nova_customer_receipt',{p_order:o.id});if(user?.id!==owner||v!==ordersVersion||privateLocked||accessPending||recovery)return;if(error)throw error;if(!data){msg(t('Оплата ещё не зарегистрирована'));return}saveBlob(new Blob([receiptPDF(data)],{type:'application/pdf'}),'nova-payment-'+o.id+'.pdf')})));
   if(role==='admin'&&o.status==='pending'&&!o.cleaner_id)card.append(action(t('Назначить автоматически'),()=>{if(confirm(t('Подтвердить назначение?')))void extraWrite(async()=>{const {data,error}=await db.rpc('nova_dispatch_one',{p_order:o.id});if(error)throw error;if(!data){msg(t('Нет подходящего исполнителя'));return}void orders();void loadBusiness()})}));
   if(o.status==='completed'){addBusinessOrder(card,o,role);if(role==='admin')addOrderCosts(card,o)}
   addQualityPanel(card,o,role);
@@ -203,12 +206,13 @@ async function adminCatalog(){
 function session(next){
  const v=++accessVersion;
  if(!next||recovery){const wasLocked=privateLocked;privateLocked=false;accessPending=false;$('access-retry').hidden=true;renderSession(next);if(wasLocked&&db&&!recovery)void catalog();return}
+ if(user&&(user.id!==next.id||roleOf(user)!==roleOf(next))){privateLocked=false;renderSession(null)}
  accessPending=true;controls();
  void (async()=>{
  let allowed=false;try{const {data,error}=await db.rpc('nova_access_state');allowed=!error&&data===true}catch{}
  if(v!==accessVersion||recovery)return;
  accessPending=false;
- if(!allowed){renderSession(null);privateLocked=true;user=next;$('quick-start').hidden=true;$('auth').hidden=true;$('account').hidden=false;$('booking-section').hidden=true;$('assistant-section').hidden=true;$('mfa-section').hidden=false;syncMobileNav();$('role').textContent=t('Подтвердите доступ к аккаунту');$('access-retry').hidden=false;msg(t('Подтвердите 2FA или электронную почту. Если доступ не восстановлен, войдите заново.'));void refreshMFA();controls();return}
+ if(!allowed){renderSession(null);privateLocked=true;user=next;$('quick-start').hidden=true;$('auth').hidden=true;$('account').hidden=false;$('booking-section').hidden=true;$('guest-inquiry').hidden=true;$('assistant-section').hidden=true;$('mfa-section').hidden=false;syncMobileNav();$('role').textContent=t('Подтвердите доступ к аккаунту');$('access-retry').hidden=false;msg(t('Подтвердите 2FA или электронную почту. Если доступ не восстановлен, войдите заново.'));void refreshMFA();controls();return}
  const unlock=privateLocked;privateLocked=false;$('access-retry').hidden=true;if(unlock)user=null;renderSession(next);if(unlock||!catalogReady)void catalog();
  })();
 }
@@ -221,6 +225,7 @@ function renderSession(next){
   businessSession(changed);
   automationSession(changed);
   marketplaceSession(changed);
+  $('guest-inquiry').hidden=!!user||recovery;$('dispatch-batch').hidden=!user||roleOf(user)!=='admin'||recovery;$('batch-result').textContent='';
   $('extras').hidden=!user||recovery;$('admin-extra').hidden=!user||roleOf(user)!=='admin';$('staff-extra').hidden=!user||roleOf(user)==='customer';$('language').disabled=recovery;
   if(changed||recovery){++extrasVersion;for(const k of ['calendar','notices','ratings','income','finance','promo-list','admin-reviews'])$(k).replaceChildren();promoCode='';promoPercent=0;$('promo-code').value='';$('promo-result').textContent='';$('promo-form').reset();}
   if(user&&!recovery&&changed)void refreshExtras();
@@ -503,11 +508,17 @@ function marketSession(changed){
 }
 async function loadMarket(){
  if(!user||recovery||privateLocked)return;const id=user.id,role=roleOf(user),v=++marketVersion;
- const current=()=>user?.id===id&&v===marketVersion&&!recovery;
+ const current=()=>user?.id===id&&v===marketVersion&&!recovery&&!privateLocked&&!accessPending;
  async function load(key,req,draw){try{const {data,error}=await req;if(!current())return;if(error)throw error;draw(data||[])}catch(e){if(current())$(key).textContent=t('Не удалось загрузить данные')}}
  const tasks=[load('support-data',db.from('nova_support').select('id,subject,kind,status,created_at').order('created_at',{ascending:false}).limit(50),rows=>listInto('support-data',rows,x=>{
  const card=rowText(x.subject+' · '+t(kindNames[x.kind]||x.kind)+' · '+t(x.status==='open'?'Открыто':'Закрыто')),thread=el('div');
- card.append(action(t('Открыть переписку'),async()=>{try{const {data,error}=await db.from('nova_support_messages').select('sender_id,body,created_at').eq('ticket_id',x.id).order('created_at',{ascending:false}).limit(100);if(!current())return;if(error)throw error;thread.replaceChildren(...(data||[]).reverse().map(m=>rowText(new Date(m.created_at).toLocaleString(locale)+' · '+(m.sender_id===id?'→ ':'← ')+m.body)));if(x.status==='open'){const input=el('textarea');input.maxLength=2000;thread.append(labeled(t('Сообщение'),input),action(t('Отправить'),()=>void extraWrite(async()=>{const {error}=await db.from('nova_support_messages').insert({ticket_id:x.id,body:input.value.trim()});if(error)throw error;input.value='';card.querySelector('button').click()})))} }catch(e){fail(e)}}),thread);
+ let timer=null,reading=false;const messages=el('div'),input=el('textarea');input.maxLength=2000;
+ const stop=()=>{if(timer!==null){clearInterval(timer);timer=null}};
+ const refresh=async()=>{if(!current()||!thread.isConnected){stop();return}if(reading||document.hidden||!navigator.onLine)return;reading=true;try{const {data,error}=await db.from('nova_support_messages').select('sender_id,body,created_at').eq('ticket_id',x.id).order('created_at',{ascending:false}).limit(100);if(!current()||!thread.isConnected)return;if(error)throw error;messages.replaceChildren(...(data||[]).reverse().map(m=>rowText(new Date(m.created_at).toLocaleString(locale)+' · '+(m.sender_id===id?'→ ':'← ')+m.body)))}catch(e){if(current())messages.textContent=t('Не удалось загрузить данные')}finally{reading=false}};
+ const open=action(t('Открыть переписку'),()=>{if(!current())return;thread.hidden=!thread.hidden;if(thread.hidden){stop();return}void refresh();if(timer===null)timer=setInterval(refresh,30000)});
+ thread.hidden=true;thread.append(messages,action(t('Обновить переписку'),()=>void refresh()));
+ if(x.status==='open')thread.append(labeled(t('Сообщение'),input),action(t('Отправить'),()=>void extraWrite(async()=>{if(!current()||!input.value.trim())return;const {error}=await db.from('nova_support_messages').insert({ticket_id:x.id,body:input.value.trim()});if(!current())return;if(error)throw error;input.value='';void refresh()})));
+ card.append(open,thread);
  if(role==='admin'&&x.status==='open')card.append(action(t('Закрыть обращение'),()=>void extraWrite(async()=>{const {error}=await db.from('nova_support').update({status:'closed'}).eq('id',x.id);if(error)throw error;void loadMarket()})));return card
  }))];
  if(role==='customer')tasks.push(load('market-cleaners',db.rpc('nova_market_cleaners'),async rows=>{
@@ -684,6 +695,13 @@ $('target-cost').oninput=updateTarget;$('target-margin').oninput=updateTarget;up
 function theme(dark){document.documentElement.classList.toggle('nova-dark',dark);$('theme-toggle').setAttribute('aria-pressed',String(dark))}
 try{theme(localStorage.getItem('nova-theme')==='dark')}catch{}
 $('theme-toggle').onclick=()=>{const dark=!document.documentElement.classList.contains('nova-dark');theme(dark);try{localStorage.setItem('nova-theme',dark?'dark':'light')}catch{}};
+$('dispatch-batch').onclick=()=>void extraWrite(async()=>{
+ if(roleOf(user)!=='admin'||privateLocked||accessPending||recovery)return;
+ const day=$('dispatch-date').value,id=user.id;if(day<georgiaDay()||!/^\d{4}-\d{2}-\d{2}$/.test(day)){msg(t('Выберите дату'));return}
+ if(!confirm(t('Назначить доступных клинеров и подтвердить до 30 заказов на выбранную дату?')))return;
+ const {data,error}=await db.rpc('nova_dispatch_batch',{p_day:day});if(user?.id!==id||privateLocked||accessPending||recovery)return;if(error)throw error;
+ $('batch-result').textContent=t('Назначено')+': '+Number(data?.assigned||0)+' · '+t('Пропущено')+': '+Number(data?.skipped||0);void loadDispatch();void orders();
+});
 translatePage();
 
 void init();

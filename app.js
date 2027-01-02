@@ -1,3 +1,4 @@
+import {forecast,reviewTopics,assistantIntent,marketingSource} from './growth.mjs';
 import {addonTotal,recommendService,georgiaISO} from './market.mjs';
 import {sameDates,withinHorizon} from './launch.mjs';
 import {seriesDates,csvCell,validPhoto} from './premium.mjs';
@@ -180,6 +181,7 @@ function session(next){
   user=next||null;authReady=true;
   premiumSession(changed);
   marketSession(changed);
+  growthSession(changed);
   $('extras').hidden=!user||recovery;$('admin-extra').hidden=!user||roleOf(user)!=='admin';$('staff-extra').hidden=!user||roleOf(user)==='customer';$('language').disabled=recovery;
   if(changed||recovery){++extrasVersion;for(const k of ['calendar','notices','ratings','income','finance','promo-list','admin-reviews'])$(k).replaceChildren();promoCode='';promoPercent=0;$('promo-code').value='';$('promo-result').textContent='';}
   if(user&&!recovery&&changed)void refreshExtras();
@@ -259,9 +261,10 @@ $('booking').onsubmit=async e=>{
     if(dates.some(d=>!withinHorizon(d)))throw Error(t('Заказы принимаются не более чем на год вперёд.'));
     if(days&&!confirm(t('Создать серию заказов?')+' '+dates.length))return;
     const addons=selectedAddons();
-    const signature=await bookingFingerprint({customer,payload,code,dates,addons});
+    const marketing_source=marketingSource($('marketing-source').value);
+    const signature=await bookingFingerprint({customer,payload,code,dates,addons,marketing_source});
     const series_id=retryId(customer,signature);
-    const rows=dates.map(scheduled_at=>({...payload,promo_code:code,scheduled_at,series_id,addons}));
+    const rows=dates.map(scheduled_at=>({...payload,promo_code:code,scheduled_at,series_id,addons,marketing_source}));
     let failure;
     try{const result=await db.from('orders').insert(rows);if(result.error)failure=result.error}catch(e){failure=e}
     if(failure){
@@ -446,7 +449,7 @@ $('csv-export').onclick=()=>{if(roleOf(user)!=='admin'||!cashData||cashData.mont
 let marketVersion=0,marketExport=[],mfaFactor=null,mfaOwner=null;
 function selectedAddons(){return [...document.querySelectorAll('#addons input:checked')].map(x=>x.value)}
 $('addons').onchange=quote;
-$('assistant-choose').onclick=()=>{const id=recommendService($('assistant-reason').value),s=services.find(x=>x.id===id);if(!s){msg(t('Выберите доступную услугу'));return}$('service').value=id;quote();$('assistant-result').textContent=t('Рекомендация')+': '+serviceName(s);$('booking-section').scrollIntoView()};
+$('assistant-choose').onclick=()=>{const input=$('assistant-text').value.trim(),id=input?assistantIntent(input):recommendService($('assistant-reason').value);if(!id){msg(t('Не удалось подобрать услугу. Выберите из списка.'));return}const s=services.find(x=>x.id===id);if(!s){msg(t('Выберите доступную услугу'));return}$('service').value=id;quote();$('assistant-result').textContent=t('Рекомендация')+': '+serviceName(s);$('booking-section').scrollIntoView()};
 const kindNames={chat:'Чат',complaint:'Жалоба',guarantee:'Гарантия качества',subscription:'Абонемент (заявка)',gift:'Подарочный сертификат (заявка)',contract:'Договор',branch:'Филиал',inventory:'Инвентарь',campaign:'Кампания'};
 function marketSession(changed){
  const role=roleOf(user);$('market-section').hidden=!user||recovery;$('mfa-section').hidden=!user||recovery;$('market-client').hidden=role!=='customer';$('market-staff').hidden=role!=='cleaner';$('market-admin').hidden=role!=='admin';$('support-form').hidden=role==='admin';$('assistant-section').hidden=recovery||!!user&&role!=='customer';
@@ -472,7 +475,7 @@ async function loadMarket(){
  load('staff-stats',db.from('orders').select('id,status',{count:'exact'}).eq('cleaner_id',id).eq('status','completed').limit(500),rows=>{$('staff-stats').textContent=t('Завершено')+': '+rows.length+(rows.length===500?'+':'')}));
  }
  if(role==='admin'){
- tasks.push(load('ops-data',db.from('nova_operations').select('id,kind,name,city,quantity,unit,notes,active').order('created_at',{ascending:false}).limit(200),rows=>{marketExport=rows;listInto('ops-data',rows,x=>{const card=el('article'),qty=el('input'),notes=el('textarea'),active=el('input');qty.type='number';qty.min='0';qty.max='1000000';qty.step='.01';qty.value=x.quantity;notes.value=x.notes;notes.maxLength=1000;active.type='checkbox';active.checked=x.active;card.append(el('h3',x.name),el('p',t(kindNames[x.kind]||x.kind)+' · '+cityNames[x.city]+' · '+x.unit),labeled(t('Количество'),qty),labeled(t('Комментарий'),notes),labeled(t('Активен'),active),action(t('Сохранить запись'),()=>void extraWrite(async()=>{if(!qty.reportValidity())return;const {error}=await db.from('nova_operations').update({quantity:Number(qty.value),notes:notes.value.trim(),active:active.checked}).eq('id',x.id);if(error)throw error;void loadMarket()})));return card})}),
+ tasks.push(load('ops-data',db.from('nova_operations').select('id,kind,name,city,quantity,unit,notes,active').order('created_at',{ascending:false}).limit(200),rows=>{marketExport=rows;listInto('ops-data',rows,x=>{const card=el('article'),qty=el('input'),notes=el('textarea'),active=el('input');qty.type='number';qty.min='0';qty.max='1000000';qty.step='.01';qty.value=x.quantity;qty.disabled=x.kind==='inventory';notes.value=x.notes;notes.maxLength=1000;active.type='checkbox';active.checked=x.active;card.append(el('h3',x.name),el('p',t(kindNames[x.kind]||x.kind)+' · '+cityNames[x.city]+' · '+x.unit),labeled(t('Количество'),qty),labeled(t('Комментарий'),notes),labeled(t('Активен'),active),action(t('Сохранить запись'),()=>void extraWrite(async()=>{if(!qty.reportValidity())return;const {error}=await db.from('nova_operations').update({...(x.kind==='inventory'?{}:{quantity:Number(qty.value)}),notes:notes.value.trim(),active:active.checked}).eq('id',x.id);if(error)throw error;void loadMarket()})));if(x.kind==='inventory'&&x.active){const delta=el('input'),reason=el('input');delta.type='number';delta.step='.01';reason.maxLength=300;card.append(labeled(t('Приход (+) / списание (−)'),delta),labeled(t('Причина'),reason),action(t('Записать движение'),()=>void extraWrite(async()=>{const {error}=await db.rpc('nova_stock_move',{p_item:x.id,p_delta:Number(delta.value),p_reason:reason.value.trim()});if(error)throw error;void loadMarket();void loadGrowth()})))}return card})}),
  load('demand-data',db.rpc('nova_demand'),rows=>listInto('demand-data',rows,x=>rowText(x.service_id+' · '+cityNames[x.city]+' · '+x.orders_count))),
  load('audit-data',db.from('nova_audit').select('entity,operation,actor,record_id,created_at').order('created_at',{ascending:false}).limit(100),rows=>listInto('audit-data',rows,x=>rowText(new Date(x.created_at).toLocaleString(locale)+' · '+x.entity+' · '+x.operation+' · '+(x.record_id||'')))));
  }
@@ -481,11 +484,39 @@ async function loadMarket(){
 $('market-refresh').onclick=()=>void loadMarket();
 $('slot-form').onsubmit=e=>{e.preventDefault();void extraWrite(async()=>{const {error}=await db.from('nova_slots').insert({city:$('slot-city').value,starts_at:georgiaISO($('slot-start').value),ends_at:georgiaISO($('slot-end').value)});if(error)throw error;e.target.reset();void loadMarket()})};
 $('support-form').onsubmit=e=>{e.preventDefault();void extraWrite(async()=>{const {error}=await db.from('nova_support').insert({subject:$('support-subject').value.trim(),kind:$('support-kind').value});if(error)throw error;e.target.reset();void loadMarket()})};
-$('ops-form').onsubmit=e=>{e.preventDefault();void extraWrite(async()=>{const {error}=await db.from('nova_operations').insert({kind:$('ops-kind').value,name:$('ops-name').value.trim(),city:$('ops-city').value,quantity:Number($('ops-qty').value),unit:$('ops-unit').value.trim(),notes:$('ops-notes').value.trim()});if(error)throw error;e.target.reset();void loadMarket()})};
+$('ops-form').onsubmit=e=>{e.preventDefault();void extraWrite(async()=>{const {error}=await db.from('nova_operations').insert({kind:$('ops-kind').value,name:$('ops-name').value.trim(),city:$('ops-city').value,quantity:$('ops-kind').value==='inventory'?0:Number($('ops-qty').value),unit:$('ops-unit').value.trim(),notes:$('ops-notes').value.trim()});if(error)throw error;e.target.reset();void loadMarket();void loadGrowth()})};
 $('market-export').onclick=()=>{if(roleOf(user)!=='admin'||recovery)return;const rows=[['kind','name','city','quantity','unit','notes','active'],...marketExport.map(x=>[x.kind,x.name,x.city,x.quantity,x.unit,x.notes,x.active])];saveBlob(new Blob(['\ufeff'+rows.map(x=>x.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'nova-operations.csv')};
 async function refreshMFA(){if(!user||recovery||!db?.auth?.mfa)return;const id=user.id;try{const {data,error}=await db.auth.mfa.listFactors();if(error)throw error;if(user?.id!==id||recovery)return;const factor=data.totp?.find(f=>f.status==='verified');mfaOwner=id;mfaFactor=factor?.id||null;$('mfa-enroll').disabled=!!factor;if(factor){const level=await db.auth.mfa.getAuthenticatorAssuranceLevel();if(user?.id!==id||recovery)return;$('mfa-status').textContent=t(level.data?.currentLevel==='aal2'?'2FA подтверждена':'Для доступа подтвердите второй фактор')}}catch(e){fail(e)}}
-$('mfa-enroll').onclick=()=>void extraWrite(async()=>{const id=user.id;if(mfaFactor) return;const {data,error}=await db.auth.mfa.enroll({factorType:'totp',friendlyName:'Nova Cleaning'});if(error)throw error;if(user?.id!==id||recovery)return;mfaFactor=data.id;mfaOwner=id;$('mfa-secret').textContent=t('Введите секрет вручную в приложении-аутентификаторе')+': '+data.totp.secret;$('mfa-enroll').disabled=true});
+$('mfa-enroll').onclick=()=>void extraWrite(async()=>{const id=user.id;if(mfaFactor) return;const {data,error}=await db.auth.mfa.enroll({factorType:'totp',friendlyName:'Nova Cleaning'});if(error)throw error;if(user?.id!==id||recovery)return;mfaFactor=data.id;mfaOwner=id;pendingMfa=true;$('mfa-cancel').hidden=false;$('mfa-secret').textContent=t('Введите секрет вручную в приложении-аутентификаторе')+': '+data.totp.secret;$('mfa-enroll').disabled=true});
 $('mfa-verify').onclick=()=>void extraWrite(async()=>{if(!mfaFactor||mfaOwner!==user?.id||!/^\d{6}$/.test($('mfa-code').value))return;const {error}=await db.auth.mfa.challengeAndVerify({factorId:mfaFactor,code:$('mfa-code').value});if(error)throw error;$('mfa-secret').textContent='';$('mfa-code').value='';location.reload()});
+
+
+let growthVersion=0, pendingMfa=false;
+function growthSession(changed){
+ const role=roleOf(user);$('growth-section').hidden=!user||recovery||!['admin','customer'].includes(role);$('growth-admin').hidden=role!=='admin';
+ if(changed||recovery||!user){++growthVersion;for(const key of ['plan-data','stock-data','forecast-data','review-summary','source-data'])$(key).replaceChildren();$('plan-form').reset();$('marketing-source').value='';$('assistant-text').value='';pendingMfa=false;$('mfa-cancel').hidden=true}
+ if(user&&!recovery&&changed&&['admin','customer'].includes(role))void loadGrowth();
+}
+async function loadGrowth(){
+ if(!user||recovery)return;const id=user.id,role=roleOf(user),v=++growthVersion;const current=()=>user?.id===id&&v===growthVersion&&!recovery;
+ async function load(key,request,draw){try{const {data,error}=await request;if(!current())return;if(error)throw error;draw(data)}catch(e){if(current())$(key).textContent=t('Не удалось загрузить данные')}}
+ const tasks=[load('plan-data',db.from('nova_plans').select('id,customer_id,kind,name,total_visits,used_visits,expires_on,active').order('created_at',{ascending:false}).limit(100),rows=>listInto('plan-data',rows||[],x=>{
+ const card=rowText(x.name+' · '+t(x.kind==='gift'?'Сертификат':'Абонемент')+' · '+t('Осталось уборок')+': '+(x.total_visits-x.used_visits)+' · '+x.expires_on+' · '+(x.active?'✓':'—'));
+ if(role==='admin'&&x.active){const order=el('input');order.maxLength=36;card.append(el('small',x.customer_id),labeled(t('ID выполненного заказа'),order),action(t('Списать уборку'),()=>void extraWrite(async()=>{const {error}=await db.rpc('nova_use_plan',{p_plan:x.id,p_order:order.value.trim()});if(error)throw error;void loadGrowth()})),action(t('Удалить'),()=>{if(confirm(t('Удалить')+'?'))void extraWrite(async()=>{const {error}=await db.from('nova_plans').update({active:false}).eq('id',x.id);if(error)throw error;void loadGrowth()})}))}
+ return card
+ }))];
+ if(role==='admin'){
+ tasks.push(load('stock-data',db.from('nova_stock_moves').select('item_id,delta,balance,reason,created_at').order('created_at',{ascending:false}).limit(100),rows=>listInto('stock-data',rows||[],x=>rowText(x.item_id+' · '+x.delta+' · '+t('Остаток')+': '+x.balance+' · '+x.reason+' · '+new Date(x.created_at).toLocaleString(locale)))),
+ load('forecast-data',db.rpc('nova_weekly_demand'),rows=>{const x=forecast(rows||[]);$('forecast-data').replaceChildren(rowText(t('Прогноз на следующую неделю')+': '+(x===null?t('Недостаточно истории для прогноза'):x)),el('p',t('Среднее за последние 4 завершённые недели')),...(rows||[]).map(row=>rowText(row.week+' · '+row.orders_count)))}),
+ load('review-summary',db.rpc('nova_review_summary'),x=>{if(!x)return;$('review-summary').replaceChildren(rowText(t('Средняя оценка')+': '+(x.average??'—')),rowText(t('Низкие оценки')+': '+x.low),rowText(t('Высокие оценки')+': '+x.high))}),
+ load('source-data',db.rpc('nova_marketing_summary'),rows=>listInto('source-data',rows||[],x=>rowText(x.source+' · '+x.orders_count+' / '+x.completed_count+' · '+money(Number(x.received))))));
+ tasks.push((async()=>{try{const {data,error}=await db.from('reviews').select('comment').lte('rating',2).gte('created_at',new Date(Date.now()-90*86400000).toISOString()).order('created_at',{ascending:false}).limit(100);if(error||!current())return;const counts={quality:0,timing:0,price:0,communication:0};for(const x of data||[])for(const k of reviewTopics(x.comment))counts[k]++;$('review-summary').append(el('p',t('Темы по ключевым словам, последние 100 низких оценок')),...Object.entries(counts).map(([k,n])=>rowText(t({quality:'Качество',timing:'Сроки',price:'Цена',communication:'Общение'}[k])+': '+n)))}catch{}})());
+ }await Promise.all(tasks);
+}
+$('growth-refresh').onclick=()=>void loadGrowth();
+$('plan-form').onsubmit=e=>{e.preventDefault();void extraWrite(async()=>{const {error}=await db.from('nova_plans').insert({customer_id:$('plan-customer').value.trim(),kind:$('plan-kind').value,name:$('plan-name').value.trim(),total_visits:Number($('plan-count').value),expires_on:$('plan-expiry').value});if(error)throw error;e.target.reset();void loadGrowth()})};
+$('backup-export').onclick=()=>{if(!confirm(t('Скачать конфиденциальную выгрузку?')))return;void extraWrite(async()=>{const owner=user?.id;const {data,error}=await db.rpc('nova_business_export');if(error)throw error;if(!data||user?.id!==owner||roleOf(user)!=='admin'||recovery)return;saveBlob(new Blob([JSON.stringify(data)],{type:'application/json'}),'nova-private-'+new Date().toISOString().slice(0,10)+'.json')})};
+$('mfa-cancel').onclick=()=>{if(!pendingMfa||!mfaFactor||mfaOwner!==user?.id||!confirm(t('Удалить выбранный фактор?')))return;void extraWrite(async()=>{const {error}=await db.auth.mfa.unenroll({factorId:mfaFactor});if(error)throw error;pendingMfa=false;mfaFactor=null;$('mfa-cancel').hidden=true;$('mfa-secret').textContent='';$('mfa-enroll').disabled=false})};
 
 translatePage();
 

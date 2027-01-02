@@ -1,0 +1,3 @@
+export function hoursBetween(start,end){const a=Date.parse(start),b=Date.parse(end);return Number.isFinite(a)&&Number.isFinite(b)&&b>=a?Math.round((b-a)/36000)/100:null}
+export function validMonth(x){return /^\d{4}-(0[1-9]|1[0-2])$/.test(x)}
+export function managerAlerts(s){return ['unassigned','upcoming','hr_pending','quality_pending','unpriced'].filter(k=>Number(s?.[k])>0).map(k=>({key:k,count:Number(s[k])}))}

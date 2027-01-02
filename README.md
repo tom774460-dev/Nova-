@@ -59,3 +59,8 @@ node --check sw.js
 - Legacy private RPCs now check current role and MFA. Real TOTP enrollment, email and public Cloudflare deployment still require verification. No paid external services.
 
 - Backup export is encrypted in browser with AES-256-GCM, random salt/IV, PBKDF2-SHA256 (250,000 iterations), user passphrase of at least 12 characters. Keep the passphrase separately. Offline decryption utility `scripts/decrypt-backup.mjs` takes input/output paths and NOVA_BACKUP_PASSWORD from the environment; it does not import into Supabase. Never commit backups or passwords. Do not use a shared device.
+
+## Nova 9 — Business automation
+- Admin-triggered automatic dispatch uses existing availability/rating/favorite rules and conflict checks. It is not a background scheduler. Work time is recorded when order status starts/ends, not GPS/time-clock evidence. Admin inspection and one-time completion code (text, not QR) are independent from cleaner checklist. Final price required before completion.
+- HR request registry for leave, shifts, training, hiring, partnership and franchise applications; no automatic legal employment decisions, partner role or automatic leave scheduling. Documents are internal text records and downloadable drafts, not electronic signatures. Payroll estimate sums accrued earnings plus bonuses less deductions, no actual payment or tax calculation. Manager is rules-based; margin is receipts minus accrued cleaner amounts, not net profit.
+- New tables included in encrypted export. Tbilisi/Batumi and GEL retained. No real external notifications, dynamic pricing, international expansion, QR scanner, external AI or background jobs enabled. Existing launch gates remain.

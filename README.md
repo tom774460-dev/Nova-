@@ -70,3 +70,6 @@ node --check sw.js
 
 ## Netlify hosting
 See [NETLIFY.md](NETLIFY.md). Import existing repository on Free; no Supabase migration needed. Production URL and auth redirect configuration must be verified after publication.
+
+## Nova 10.0 (first free business release)
+Verified anonymous star ratings only, opt-in and admin moderation, withdrawal available. No customer text/identity is public. Completed-order cost entries for supplies, transport and other costs are separate from monthly cash expense entries; do not double-count. Existing database retained. Migration: nova10_verified_ratings_and_order_costs. Canonical Netlify URL and sitemap added. No card payments, live GPS or automated messaging APIs activated. Real signup and deployment acceptance remain necessary.

@@ -1,2 +1,3 @@
 User-agent: *
 Allow: /
+Sitemap: https://nova-hnjz.netlify.app/sitemap.xml

@@ -100,13 +100,13 @@ function renderOrder(o,role,cleaners,directoryOk){
     }
   }
   if(role==='customer'&&o.status==='completed'&&o.customer_id===user?.id&&!o.reviewed){
-    const rating=picker([1,2,3,4,5].map(v=>[String(v),String(v)+' ★']),'5'),comment=el('textarea');comment.maxLength=1000;
-    card.append(labeled(t('Оценка'),rating),labeled(t('Комментарий'),comment),action(t('Оставить отзыв'),()=>void extraWrite(async()=>{
-      const {error}=await db.from('reviews').insert({order_id:o.id,rating:Number(rating.value),comment:comment.value.trim()||null});
+    const rating=picker([1,2,3,4,5].map(v=>[String(v),String(v)+' ★']),'5'),comment=el('textarea'),consent=el('input');comment.maxLength=1000;consent.type='checkbox';
+    card.append(labeled(t('Оценка'),rating),labeled(t('Комментарий'),comment),labeled(t('Разрешаю публикацию анонимной оценки'),consent),action(t('Оставить отзыв'),()=>void extraWrite(async()=>{
+      const {error}=await db.from('reviews').insert({order_id:o.id,rating:Number(rating.value),comment:comment.value.trim()||null,public_consent:consent.checked});
       if(error)throw error;msg(t('Отзыв сохранён'));comment.value='';await orders();
     })));
   }
-  if(o.reviewed)card.append(el('p',t('Отзыв сохранён')));
+  if(o.reviewed){card.append(el('p',t('Отзыв сохранён')));if(role==='customer'&&o.review_consent)card.append(action(t('Отозвать согласие на публикацию'),()=>{if(confirm(t('Отозвать согласие на публикацию')+'?'))void extraWrite(async()=>{const {error}=await db.rpc('nova_withdraw_rating',{p_order:o.id});if(error)throw error;await orders();void loadPublicRatings()})}))}
   if(role==='admin'&&o.status==='completed'&&o.final_price!=null&&o.cleaner_id){
     const amount=el('input');amount.inputMode='decimal';amount.value=o.earning_amount??'';card.append(labeled(t('Начисление клинеру, ₾'),amount),action(t('Сохранить начисление'),()=>void extraWrite(async()=>{
       const n=parsePrice(amount.value);if(n===null||n>Number(o.final_price))throw Error(t('Проверьте сумму'));
@@ -125,7 +125,7 @@ function renderOrder(o,role,cleaners,directoryOk){
   if(role==='cleaner'&&o.cleaner_id===user?.id){const link=el('a',t('Маршрут'));link.href='https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(o.address+', '+o.city+', Georgia');link.target='_blank';link.rel='noopener noreferrer';card.append(link)}
   if(role==='customer'&&o.status==='completed')card.append(action(t('Квитанция об оплате'),()=>void extraWrite(async()=>{const {data,error}=await db.rpc('nova_customer_receipt',{p_order:o.id});if(error)throw error;if(!data){msg(t('Оплата ещё не зарегистрирована'));return}saveBlob(new Blob(['NOVA CLEANING\\nPayment confirmation (not a tax invoice)\\nOrder: '+data.order_id+'\\nAmount: '+data.amount+' GEL\\nDate: '+data.received_at+'\\nMethod: '+data.payment_method],{type:'text/plain;charset=utf-8'}),'nova-payment-'+o.id+'.txt')})));
   if(role==='admin'&&o.status==='pending'&&!o.cleaner_id)card.append(action(t('Назначить автоматически'),()=>{if(confirm(t('Подтвердить назначение?')))void extraWrite(async()=>{const {data,error}=await db.rpc('nova_dispatch_one',{p_order:o.id});if(error)throw error;if(!data){msg(t('Нет подходящего исполнителя'));return}void orders();void loadBusiness()})}));
-  if(o.status==='completed')addBusinessOrder(card,o,role);
+  if(o.status==='completed'){addBusinessOrder(card,o,role);if(role==='admin')addOrderCosts(card,o)}
   addQualityPanel(card,o,role);
   return card;
 }
@@ -147,8 +147,8 @@ async function orders(){
     if(page>0&&!data.length){page--;void orders();return}
     const ids=data.filter(o=>o.status==='completed').map(o=>o.id);
     if(ids.length&&role==='customer'){
-      const result=await db.from('reviews').select('order_id').in('order_id',ids);
-      if(!result.error){const reviewed=new Set((result.data||[]).map(x=>x.order_id));for(const o of data)o.reviewed=reviewed.has(o.id)}
+      const result=await db.from('reviews').select('order_id,public_consent').in('order_id',ids);
+      if(!result.error){const reviewed=new Map((result.data||[]).map(x=>[x.order_id,x]));for(const o of data){o.reviewed=reviewed.has(o.id);o.review_consent=!!reviewed.get(o.id)?.public_consent}}
     }
     if(ids.length&&role==='admin'){
       const [earned,paid]=await Promise.all([db.from('earnings').select('order_id,amount').in('order_id',ids),db.from('nova_receipts').select('order_id').in('order_id',ids)]);
@@ -312,7 +312,7 @@ async function init(){
       session(current?.user);
       if(event==='INITIAL_SESSION'&&!recovery)msg(navigator.onLine?'':t("Нет интернета. Для отправки заявки подключитесь к сети."));
     },0)});
-    await catalog();
+    await catalog();void loadPublicRatings();
   }catch(e){msg(t("Не удалось подключить приложение. Проверьте интернет и обновите страницу."))}
 }
 
@@ -359,7 +359,7 @@ async function refreshExtras(){
       if(!x){$('finance').textContent=t('Нет данных');return}
       $('finance').replaceChildren(...[['Заказов',x.orders],['Завершено',x.completed],['Стоимость завершённых заказов',money(Number(x.completed_value))],['Получено оплат',money(Number(x.received))],['Начислено клинерам',money(Number(x.accrued))]].map(([k,val])=>rowText(t(k)+': '+val)));
     }),load('promo-list',db.from('promotions').select('code,discount_percent,active,expires_at').order('code').limit(200),data=>listInto('promo-list',data||[],x=>{const card=rowText(x.code+' · '+x.discount_percent+'% · '+(x.active?'✓':'—'));card.append(action(t('Создать / обновить'),()=>{$('promo-admin-code').value=x.code;$('promo-admin-percent').value=x.discount_percent;$('promo-admin-active').checked=!!x.active;$('promo-admin-expiry').value=x.expires_at?new Date(Date.parse(x.expires_at)+14400000-1).toISOString().slice(0,10):'';}));return card})),
-    load('admin-reviews',db.from('reviews').select('order_id,rating,comment,created_at').order('created_at',{ascending:false}).limit(100),data=>listInto('admin-reviews',data||[],x=>rowText(x.rating+' / 5 ★ · '+x.order_id+' · '+(x.comment||'')))));
+    load('admin-reviews',db.from('reviews').select('id,order_id,rating,comment,created_at,public_consent').order('created_at',{ascending:false}).limit(100),data=>listInto('admin-reviews',data||[],renderModeration)));
   }
   await Promise.all(tasks);
 }
@@ -574,6 +574,41 @@ function addBusinessOrder(card,o,role){
  }catch(e){delete d.dataset.loaded;fail(e)}}
 }
 
+let publicRatingVersion=0;
+async function loadPublicRatings(){
+ if(!db)return;const v=++publicRatingVersion;
+ try{const {data,error}=await db.rpc('nova_public_rating_summary');if(v!==publicRatingVersion)return;if(error)throw error;
+ const rows=Array.isArray(data)?data:[],total=rows.reduce((a,x)=>a+Number(x.reviews_count),0);
+ if(!total){$('public-rating-data').textContent=t('Пока нет опубликованных оценок');return}
+ const average=rows.reduce((a,x)=>a+Number(x.rating)*Number(x.reviews_count),0)/total;
+ $('public-rating-data').replaceChildren(el('h3',average.toFixed(1)+' / 5 ★'),el('p',t('Подтверждённые оценки')+': '+total),...rows.map(x=>rowText(x.rating+' ★ · '+x.reviews_count)));
+ }catch(e){if(v===publicRatingVersion)$('public-rating-data').textContent=t('Не удалось загрузить данные')}
+}
+$('public-rating-refresh').onclick=()=>void loadPublicRatings();
+function renderModeration(x){
+ const card=rowText(x.rating+' / 5 ★ · '+x.order_id+' · '+(x.comment||''));
+ if(!x.public_consent){card.append(el('small',t('Нет согласия на публикацию')));return card}
+ for(const [publish,label] of [[true,'Опубликовать анонимную оценку'],[false,'Снять оценку с публикации']])card.append(action(t(label),()=>void extraWrite(async()=>{
+ if(roleOf(user)!=='admin'||!confirm(t(label)+'?'))return;
+ const {error}=await db.rpc('nova_moderate_rating',{p_review:x.id,p_publish:publish});if(error)throw error;
+ msg(t('Данные обновлены'));void loadPublicRatings();
+ })));
+ return card;
+}
+function addOrderCosts(card,o){
+ const details=el('details'),body=el('div');details.append(el('summary',t('Себестоимость заказа')),body);card.append(details);
+ details.ontoggle=async()=>{if(!details.open||roleOf(user)!=='admin'||recovery||privateLocked||accessPending)return;
+ const id=user.id,version=ordersVersion;const active=()=>user?.id===id&&roleOf(user)==='admin'&&!recovery&&!privateLocked&&!accessPending&&ordersVersion===version;
+ body.textContent=t('Загрузка…');
+ try{const {data,error}=await db.rpc('nova_order_cost_report',{p_order:o.id});if(!active())return;if(error)throw error;const x=data?.[0];if(!x){body.textContent=t('Нет данных');return}
+ body.replaceChildren(rowText(t('Получено оплат')+': '+money(Number(x.received))),rowText(t('Начислено клинерам')+': '+money(Number(x.accrued))),rowText(t('Результат заказа до налогов')+': '+money(Number(x.net))),el('small',t('Суммы вводятся отдельно от общего учёта расходов. Не бухгалтерская прибыль.')));
+ const fields={};for(const [k,label] of [['supplies','Материалы'],['transport','Транспорт'],['other','Прочее']]){const input=el('input');input.type='number';input.min='0';input.max='1000000';input.step='.01';input.value=x[k];fields[k]=input;body.append(labeled(t(label),input))}
+ body.append(action(t('Сохранить себестоимость'),()=>void extraWrite(async()=>{if(!active())return;const p={};for(const [k,input] of Object.entries(fields)){if(!input.reportValidity()||input.value==='')throw Error(t('Проверьте сумму'));const n=parsePrice(input.value);if(n===null)throw Error(t('Проверьте сумму'));p[k]=n}
+ const result=x.recorded?await db.from('nova_order_costs').update(p).eq('order_id',o.id).select('order_id').maybeSingle():await db.from('nova_order_costs').insert({order_id:o.id,...p}).select('order_id').maybeSingle();if(result.error)throw result.error;if(!result.data)throw Error(t('Нет доступа'));msg(t('Данные обновлены'));if(active())details.ontoggle();
+ })));
+ }catch(e){if(active())body.textContent=t('Не удалось загрузить данные')}
+ };
+}
 translatePage();
 
 void init();

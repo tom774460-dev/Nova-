@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-const stub=`export function createClient(){return {auth:{onAuthStateChange(fn){queueMicrotask(()=>fn('INITIAL_SESSION',null));return {}},signInWithPassword:async()=>({error:new Error('Mock sign-in only')})},from(){const q={select(){return q},eq(){return q},order(){return Promise.resolve({data:[{id:'regular',name_ru:'Обычная уборка',name_en:'Regular cleaning',name_ka:'სტანდარტული დასუფთავება',rate:1.5}],error:null})}};return q}}}`;
+const stub=`export function createClient(){return {rpc:async()=>({data:[],error:null}),auth:{onAuthStateChange(fn){queueMicrotask(()=>fn('INITIAL_SESSION',null));return {}},signInWithPassword:async()=>({error:new Error('Mock sign-in only')})},from(){const q={select(){return q},eq(){return q},order(){return Promise.resolve({data:[{id:'regular',name_ru:'Обычная уборка',name_en:'Regular cleaning',name_ka:'სტანდარტული დასუფთავება',rate:1.5}],error:null})}};return q}}}`;
 for(const width of [360,390,768,1440]){
   test('layout and catalog '+width,async({page})=>{
     await page.setViewportSize({width,height:840});
@@ -111,3 +111,5 @@ test('blocked access hides private modules and offers MFA',async({page})=>{
  await expect(page.locator('#history')).toBeHidden();
  expect(await page.evaluate(()=>novaMock.tables.filter(t=>t!=='services'))).toEqual([]);
 });
+
+test('public verified ratings empty state and SEO',async({page})=>{await page.route('https://cdn.jsdelivr.net/**',route=>route.fulfill({status:200,contentType:'text/javascript',body:stub}));await page.goto('http://127.0.0.1:8080/');await expect(page.locator('#public-rating-data')).toHaveText('Пока нет опубликованных оценок');await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href','https://nova-hnjz.netlify.app/');await expect(page.locator('#public-reviews')).toBeVisible()});

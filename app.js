@@ -343,9 +343,9 @@ async function refreshExtras(){
   let calendar=db.from('orders').select('scheduled_at,city,address,status').gte('scheduled_at',from).lt('scheduled_at',to).neq('status','cancelled').order('scheduled_at').limit(500);
   if(role==='customer')calendar=calendar.eq('customer_id',id);if(role==='cleaner')calendar=calendar.eq('cleaner_id',id);
   const tasks=[load('calendar',calendar,data=>listInto('calendar',data||[],o=>rowText(new Date(o.scheduled_at).toLocaleString(locale,{timeZone:'Asia/Tbilisi'})+' · '+(cityNames[o.city]||o.city)+' · '+o.address+' · '+(statusNames[o.status]||o.status)))),
-  load('notices',db.from('notifications').select('id,message,read_at,created_at').eq('user_id',id).order('created_at',{ascending:false}).limit(50),data=>listInto('notices',data||[],n=>{
-    const labels={'order:pending':t('Новая заявка'),'order:assigned':t('Назначена уборка'),'order:unassigned':t('Назначение отменено')};
-    const card=rowText((labels[n.message]||statusNames[n.message.replace('order:','')]||n.message)+' · '+new Date(n.created_at).toLocaleString(locale,{timeZone:'Asia/Tbilisi'}));
+  load('notices',db.from('notifications').select('id,message,read_at,created_at,reminder_at').eq('user_id',id).order('created_at',{ascending:false}).limit(50),data=>listInto('notices',data||[],n=>{
+    const labels={'order:reminder':t('Напоминание: скоро запланированная уборка'),'order:pending':t('Новая заявка'),'order:assigned':t('Назначена уборка'),'order:unassigned':t('Назначение отменено')};
+    const card=rowText((labels[n.message]||statusNames[n.message.replace('order:','')]||n.message)+(n.reminder_at?' · '+t('Время уборки')+': '+new Date(n.reminder_at).toLocaleString(locale,{timeZone:'Asia/Tbilisi'}):'')+' · '+new Date(n.created_at).toLocaleString(locale,{timeZone:'Asia/Tbilisi'}));
     if(!n.read_at)card.append(action(t('Отметить прочитанным'),()=>void extraWrite(async()=>{const {error}=await db.from('notifications').update({read_at:new Date().toISOString()}).eq('id',n.id).eq('user_id',id);if(error)throw error;void refreshExtras()})));return card;
   }))];
   if(role!=='customer'){
